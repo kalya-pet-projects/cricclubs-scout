@@ -1,8 +1,10 @@
 name: Scan
 
 on:
-  schedule:
-    - cron: '0 10 * * 1'
+  # Paused until a scan guard lands. The Monday 02:00 America/Los_Angeles cron
+  # (`0 10 * * 1`) pushed a partial scrape straight to main on 2026-11-24.
+  # schedule:
+  #   - cron: '0 10 * * 1'
   workflow_dispatch:
     inputs:
       league:
