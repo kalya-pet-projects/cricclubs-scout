@@ -1,7 +1,8 @@
 import { createApp } from '../src/app.ts';
 import type { TokenVerifier } from '../src/auth/jwt.ts';
+import { dossierCacheKey, quotedEtag } from '../src/dossier/headers.ts';
 import { InMemoryStore } from '../src/store/memory.ts';
-import type { AccessClaims, DossierPayload, DossierSnapshot, UserRecord } from '../src/types.ts';
+import type { AccessClaims, DossierPayload, DossierSnapshot, TeamView, UserRecord } from '../src/types.ts';
 
 export const MARKER = {
   strength: 'SELF_ONLY_our_strength',
@@ -73,6 +74,20 @@ export function createFixture(): Fixture {
       return name;
     },
   };
+}
+
+/** `listPeriods` after `seedWorld`: `last5`, then `current`. */
+export const SEEDED_PERIODS = ['last5', 'current'] as const;
+
+/** Strong ETag the dossier route should send for this version and period list. */
+export function dossierEtag(
+  version: number,
+  teamId: string,
+  period: string,
+  view: TeamView,
+  periods: readonly string[],
+): string {
+  return quotedEtag(dossierCacheKey(version, teamId, period, view, periods));
 }
 
 export function seedWorld(store: InMemoryStore): void {

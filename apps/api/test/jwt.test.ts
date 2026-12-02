@@ -8,7 +8,7 @@ import { parseClaims } from '../src/auth/claims.ts';
 import { createJoseVerifier } from '../src/auth/jwt.ts';
 import { InMemoryStore } from '../src/store/memory.ts';
 import type { AccessClaims } from '../src/types.ts';
-import { auth, claims, dualSnapshot, seedWorld } from '../testing/fixture.ts';
+import { SEEDED_PERIODS, auth, claims, dossierEtag, dualSnapshot, seedWorld } from '../testing/fixture.ts';
 
 const SECRET = 'test-secret-test-secret-test-secret';
 
@@ -50,7 +50,7 @@ test('HS256 verifier enforces R13 claims through the HTTP app', async () => {
   assert.equal(body.view, 'self');
   assert.equal(body.our_strength, 'SELF_ONLY_our_strength');
   assert.equal(body.how_to_beat_them, undefined);
-  assert.equal(res.headers.get('etag'), '"v4:dabangg:last5:self"');
+  assert.equal(res.headers.get('etag'), dossierEtag(4, 'dabangg', 'last5', 'self', SEEDED_PERIODS));
 });
 
 test('rejects a bad signature, an expired token, alg none, and incomplete claims', async () => {
