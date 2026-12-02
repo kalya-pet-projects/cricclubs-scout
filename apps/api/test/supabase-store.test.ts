@@ -670,3 +670,56 @@ test('getSnapshot reads the latest team_scouting_snapshots row for self and oppo
   assert.deepEqual(reads[1]?.[4]?.args, ['view', 'opponent']);
   assertSchema(state.calls);
 });
+
+test('listPeriods reads distinct team_scouting_snapshots periods for one view', async () => {
+  const state = harness({
+    team_scouting_snapshots: [
+      snap('team-1', 'DDCL Spring 2026', 'opponent', 1),
+      snap('team-1', 'Both', 'opponent', 1),
+      snap('team-1', 'last5', 'opponent', 3),
+      snap('team-1', 'last5', 'opponent', 1),
+      snap('team-1', 'DDCL Fall 2026', 'opponent', 1),
+      snap('team-1', 'both seasons', 'opponent', 1),
+      snap('team-1', 'DDCL Summer 26', 'opponent', 1),
+      snap('team-1', 'DDCL Fall 2026', 'self', 1),
+      snap('team-1', 'NACL 2024', 'self', 1),
+      snap('team-2', 'DDCL Fall 2026', 'opponent', 1),
+    ],
+  });
+  const store = storeFor(state);
+  assert.deepEqual(await store.listPeriods('team-1', 'opponent'), [
+    'last5',
+    'DDCL Fall 2026',
+    'DDCL Summer 26',
+    'DDCL Spring 2026',
+  ]);
+  assert.deepEqual(await store.listPeriods('team-1', 'self'), ['DDCL Fall 2026', 'NACL 2024']);
+  assert.deepEqual(await store.listPeriods('team-2', 'self'), []);
+
+  const reads = groups(state.calls).filter((group) => group[0]?.args[0] === 'team_scouting_snapshots');
+  assert.equal(reads.length, 3);
+  for (const read of reads) {
+    assert.deepEqual(read.map((call) => call.method), ['from', 'select', 'eq', 'eq']);
+    assert.equal(read[1]?.args[0], 'period');
+    assert.equal(read[2]?.args[0], 'team_id');
+    assert.equal(read[3]?.args[0], 'view');
+  }
+  assert.deepEqual(reads[0]?.[2]?.args, ['team_id', 'team-1']);
+  assert.deepEqual(reads[0]?.[3]?.args, ['view', 'opponent']);
+  assert.deepEqual(reads[1]?.[3]?.args, ['view', 'self']);
+  assertSchema(state.calls);
+});
+
+function snap(teamId: string, period: string, view: 'self' | 'opponent', version: number): Row {
+  return {
+    id: `${teamId}-${view}-${period}-${version}`,
+    team_id: teamId,
+    period,
+    view,
+    version,
+    payload: { overview: { matches: 1 } },
+    r2_key: null,
+    source_run_id: null,
+    generated_at: '2026-12-02T00:00:00.000Z',
+  };
+}

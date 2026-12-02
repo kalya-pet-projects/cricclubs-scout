@@ -55,6 +55,11 @@ export interface TeamRecord {
 export interface DossierSnapshot {
   team_id: string;
   period: string;
+  /**
+   * Set when the row is one `team_scouting_snapshots.view`.
+   * Omitted in-memory fixtures hold both variants in `payload`.
+   */
+  view?: TeamView;
   version: number;
   payload: DossierPayload;
 }

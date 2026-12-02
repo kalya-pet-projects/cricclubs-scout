@@ -11,6 +11,7 @@ import type {
   UserIdentity,
   UserRecord,
 } from '../types.ts';
+import { orderPeriods } from './periods.ts';
 import { StoreError, type AppStore } from './types.ts';
 
 function clone<T>(value: T): T {
@@ -39,7 +40,7 @@ export class InMemoryStore implements AppStore {
 
   putSnapshot(snapshot: DossierSnapshot): void {
     this.snapshots = this.snapshots.filter(
-      (item) => !(item.team_id === snapshot.team_id && item.period === snapshot.period),
+      (item) => !(item.team_id === snapshot.team_id && item.period === snapshot.period && item.view === snapshot.view),
     );
     this.snapshots.push(clone(snapshot));
   }
@@ -63,10 +64,21 @@ export class InMemoryStore implements AppStore {
     return team ? clone(team) : null;
   }
 
-  async getSnapshot(teamId: string, period: string, _view?: TeamView): Promise<DossierSnapshot | null> {
-    // Local fixtures keep both dossier variants in one payload. Postgres stores one row per view.
-    const snapshot = this.snapshots.find((item) => item.team_id === teamId && item.period === period);
+  async getSnapshot(teamId: string, period: string, view?: TeamView): Promise<DossierSnapshot | null> {
+    // Postgres stores one row per view. Local fixtures may omit `view` and keep both variants.
+    const exact = view
+      ? this.snapshots.find((item) => item.team_id === teamId && item.period === period && item.view === view)
+      : undefined;
+    const shared = this.snapshots.find((item) => item.team_id === teamId && item.period === period && item.view == null);
+    const snapshot = exact ?? shared ?? null;
     return snapshot ? clone(snapshot) : null;
+  }
+
+  async listPeriods(teamId: string, view: TeamView): Promise<string[]> {
+    const periods = this.snapshots
+      .filter((item) => item.team_id === teamId && (item.view === view || item.view == null))
+      .map((item) => item.period);
+    return orderPeriods(periods);
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {

@@ -103,7 +103,7 @@ export interface ResultRow {
   date: string
   opponent: string
   ground: string | null
-  outcome: 'W' | 'L' | 'NR'
+  outcome: 'W' | 'L' | 'T' | 'NR'
   forfeit: boolean
   result: string
   scorecard_url: string

@@ -14,6 +14,9 @@ export function resultMark(outcome: string, forfeit: boolean): { code: string; w
   if (forfeit && outcome === 'L') return { code: 'FL', word: 'Forfeited loss' }
   if (outcome === 'W') return { code: 'W', word: 'Win' }
   if (outcome === 'L') return { code: 'L', word: 'Loss' }
+  if (outcome === 'T') return { code: 'T', word: 'Tie' }
   if (outcome === 'NR') return { code: 'NR', word: 'No result' }
+  if (outcome === 'FW') return { code: 'FW', word: 'Forfeited win' }
+  if (outcome === 'FL') return { code: 'FL', word: 'Forfeited loss' }
   return { code: outcome || '–', word: outcome || 'Result' }
 }
