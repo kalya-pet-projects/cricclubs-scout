@@ -237,6 +237,19 @@ test('a first scan with no prior snapshot promotes', async () => {
   assert.equal(store.readLeague(CODE).teams.length, 18);
 });
 
+test('a fresh store directory that does not exist yet is created on promotion', async () => {
+  const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'scout-guard-missing-')), 'store');
+  assert.ok(root.startsWith(os.tmpdir()));
+  assert.equal(fs.existsSync(root), false);
+  store.setStore(root);
+  await guard.withStaging(store, async () => writeState(store.STORE, GOOD));
+  assert.equal(fs.existsSync(root), true);
+  assert.equal(store.STORE, root);
+  assert.equal(JSON.parse(fs.readFileSync(rankingsPath(root), 'utf8')).players.length, 435);
+  assert.equal(JSON.parse(fs.readFileSync(resultsPath(root), 'utf8')).matches.length, 94);
+  assert.equal(store.readLeague(CODE).teams.length, 18);
+});
+
 test('--allow-shrink promotes an intentional reduction', async () => {
   const root = freshStore();
   writeState(root, GOOD);
