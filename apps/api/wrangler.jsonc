@@ -1,0 +1,51 @@
+{
+  // One Worker serves apps/web at / and this API at /api/* and /health.
+  // Secret values are not stored in this file. Set them with `wrangler secret put`.
+  // See README.md.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cricscout-beta",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "assets": {
+    "directory": "../web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health"]
+  },
+  "env": {
+    "production": {
+      "name": "cricscout-prod",
+      // Assets are repeated so the production Worker keeps the same SPA + API routing
+      // if Wrangler does not inherit the top-level assets block.
+      "observability": {
+        "enabled": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1
+        },
+        "traces": {
+          "enabled": true,
+          "head_sampling_rate": 0.01
+        }
+      },
+      "assets": {
+        "directory": "../web/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*", "/health"]
+      }
+    }
+  }
+}

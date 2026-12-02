@@ -27,9 +27,14 @@ test('core sources do not import a vendor runtime', () => {
   }
   const index = readFileSync(join(root, 'index.ts'), 'utf8');
   const server = readFileSync(join(root, 'server.ts'), 'utf8');
+  const worker = readFileSync(join(root, 'worker.ts'), 'utf8');
   assert.match(index, /export default app/);
   assert.match(server, /@hono\/node-server/);
   assert.doesNotMatch(index, /Deno\.serve/);
+  assert.doesNotMatch(index, /\bASSETS\b/);
+  assert.doesNotMatch(server, /\bASSETS\b/);
+  assert.match(worker, /\bASSETS\b/);
+  assert.doesNotMatch(server, /from ['"]\.\/worker\.ts['"]/);
 });
 
 test('the worker entry answers /health', async () => {

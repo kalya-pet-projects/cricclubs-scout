@@ -26,6 +26,28 @@ export interface LiveApiOptions {
   getToken?: () => string | null
 }
 
+/** Local split-origin dev server. Production builds do not use this. */
+export const DEV_API_ORIGIN = 'http://localhost:8787'
+
+export interface ApiBaseEnv {
+  /** `undefined` when the variable was not set. `''` is an explicit same-origin choice. */
+  VITE_API_BASE_URL?: string
+  DEV: boolean
+}
+
+/**
+ * Resolve the API origin.
+ * An explicit empty string, or an empty `VITE_API_BASE_URL`, is same-origin (`/api/...`).
+ * An unset variable uses `http://localhost:8787` only when `DEV` is true.
+ * An unset variable in a production build is same-origin too.
+ */
+export function resolveApiBaseUrl(explicit: string | undefined, env: ApiBaseEnv): string {
+  const configured = explicit !== undefined ? explicit : env.VITE_API_BASE_URL
+  if (configured !== undefined) return configured.replace(/\/$/, '')
+  if (env.DEV) return DEV_API_ORIGIN
+  return ''
+}
+
 const EMPTY_TABLE: StatTable = { columns: [{ key: 'name', label: 'Player' }], rows: [], note: '' }
 
 /**
@@ -33,7 +55,10 @@ const EMPTY_TABLE: StatTable = { columns: [{ key: 'name', label: 'Player' }], ro
  * Approve and grant writes send only `{ grants: [{ league, team, scope, is_tagged }] }`.
  */
 export function createLiveApi(options: LiveApiOptions = {}): Api {
-  const base = (options.baseUrl ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8787').replace(/\/$/, '')
+  const base = resolveApiBaseUrl(options.baseUrl, {
+    VITE_API_BASE_URL: import.meta.env.VITE_API_BASE_URL,
+    DEV: import.meta.env.DEV,
+  })
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
   const getToken = options.getToken ?? (() => null)
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createLiveApi } from '../api/client'
+import { resolveApiBaseUrl } from '../api/live'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -184,5 +185,65 @@ describe('live API client', () => {
     })
     expect(Object.keys(JSON.parse(bodies[0] ?? '{}'))).toEqual(['grants'])
     expect(Object.keys(JSON.parse(bodies[1] ?? '{}').grants[0])).toEqual(['league', 'team', 'scope', 'is_tagged'])
+  })
+
+  it('calls relative /api URLs in same-origin mode', async () => {
+    const seen: string[] = []
+    const fetchImpl: typeof fetch = vi.fn(async (input) => {
+      seen.push(String(input))
+      const url = String(input)
+      if (url.endsWith('/api/leagues/league%201/teams')) return json({ league_id: 'league 1', teams: [] })
+      return json({ id: 'me', status: 'pending', role: 'player', grants: [], tagged_team_ids: [] })
+    })
+    const api = createLiveApi({ baseUrl: '', fetchImpl, getToken: () => null })
+
+    await api.getMe()
+    await api.getTeams('league 1')
+
+    expect(seen).toEqual(['/api/me', '/api/leagues/league%201/teams'])
+    expect(seen.every(url => url.startsWith('/api/'))).toBe(true)
+    expect(seen.some(url => url.startsWith('http'))).toBe(false)
+  })
+
+  it('calls the explicit origin when baseUrl is http://localhost:8787', async () => {
+    const seen: string[] = []
+    const fetchImpl: typeof fetch = vi.fn(async (input) => {
+      seen.push(String(input))
+      return json({ id: 'me', status: 'pending', role: 'player', grants: [], tagged_team_ids: [] })
+    })
+    const api = createLiveApi({ baseUrl: 'http://localhost:8787', fetchImpl, getToken: () => 'token-1' })
+
+    await api.getMe()
+
+    expect(seen).toEqual(['http://localhost:8787/api/me'])
+  })
+
+  it('strips a trailing slash from an explicit origin before joining /api', async () => {
+    const seen: string[] = []
+    const fetchImpl: typeof fetch = vi.fn(async (input) => {
+      seen.push(String(input))
+      return json({ leagues: [] })
+    })
+    const api = createLiveApi({ baseUrl: 'http://localhost:8787/', fetchImpl })
+    await api.getLeagues()
+    expect(seen).toEqual(['http://localhost:8787/api/leagues'])
+  })
+})
+
+describe('resolveApiBaseUrl', () => {
+  it('uses localhost only in dev when the API base is unset', () => {
+    expect(resolveApiBaseUrl(undefined, { DEV: true })).toBe('http://localhost:8787')
+    expect(resolveApiBaseUrl(undefined, { DEV: false })).toBe('')
+  })
+
+  it('treats an explicit empty string as same-origin, including in dev', () => {
+    expect(resolveApiBaseUrl('', { DEV: true })).toBe('')
+    expect(resolveApiBaseUrl(undefined, { DEV: true, VITE_API_BASE_URL: '' })).toBe('')
+    expect(resolveApiBaseUrl(undefined, { DEV: false, VITE_API_BASE_URL: '' })).toBe('')
+  })
+
+  it('keeps a configured absolute origin', () => {
+    expect(resolveApiBaseUrl(undefined, { DEV: false, VITE_API_BASE_URL: 'https://api.example/' })).toBe('https://api.example')
+    expect(resolveApiBaseUrl('http://localhost:8787/', { DEV: false })).toBe('http://localhost:8787')
   })
 })
