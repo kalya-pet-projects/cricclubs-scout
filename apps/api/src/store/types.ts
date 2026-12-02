@@ -1,0 +1,60 @@
+import type {
+  AppStatus,
+  DossierSnapshot,
+  League,
+  RequestPatch,
+  StoredGrant,
+  TeamRecord,
+  UserIdentity,
+  UserRecord,
+} from '../types.ts';
+
+export class StoreError extends Error {
+  readonly code: 'not_found' | 'not_pending' | 'store_error';
+
+  constructor(message: string, code: 'not_found' | 'not_pending' | 'store_error' = 'store_error') {
+    super(message);
+    this.name = 'StoreError';
+    this.code = code;
+  }
+}
+
+export interface TeamDirectoryStore {
+  listLeagues(): Promise<League[]>;
+  listTeams(leagueId: string): Promise<TeamRecord[]>;
+  getTeam(teamId: string): Promise<TeamRecord | null>;
+}
+
+export interface SnapshotStore {
+  getSnapshot(teamId: string, period: string): Promise<DossierSnapshot | null>;
+}
+
+export interface AdminStore {
+  getUser(userId: string): Promise<UserRecord | null>;
+  listUsers(status?: AppStatus): Promise<UserRecord[]>;
+  updateRequest(userId: string, patch: RequestPatch, identity?: UserIdentity): Promise<UserRecord>;
+  approveUser(userId: string, grants?: StoredGrant[]): Promise<UserRecord>;
+  revokeUser(userId: string): Promise<UserRecord>;
+  setGrants(userId: string, grants: StoredGrant[]): Promise<UserRecord>;
+}
+
+export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore {}
+
+export interface DbResult {
+  data: unknown;
+  error: { message: string } | null;
+}
+
+export interface DbQuery extends PromiseLike<DbResult> {
+  select(columns?: string): DbQuery;
+  insert(values: unknown): DbQuery;
+  update(values: Record<string, unknown>): DbQuery;
+  delete(): DbQuery;
+  eq(column: string, value: unknown): DbQuery;
+  maybeSingle(): DbQuery;
+}
+
+/** Minimal surface of a Supabase service-role client. */
+export interface DbClient {
+  from(table: string): DbQuery;
+}

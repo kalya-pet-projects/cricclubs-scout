@@ -1,0 +1,83 @@
+export type AppStatus = 'pending' | 'approved' | 'revoked';
+export type AppRole = 'player' | 'admin';
+export type GrantScope = 'league' | 'team';
+export type TeamView = 'self' | 'opponent';
+
+/** Grant carried in the access token. `is_tagged` is not a claim; tags live in `tagged_team_ids`. */
+export interface Grant {
+  league: string;
+  team: string;
+  scope: GrantScope;
+}
+
+/** Grant stored for an admin write. `is_tagged` feeds the next token's `tagged_team_ids`. */
+export interface StoredGrant extends Grant {
+  is_tagged: boolean;
+}
+
+/**
+ * Claims written by the Supabase `custom_access_token_hook`.
+ * Scouting authorization reads this object and does not query Postgres.
+ */
+export interface AccessClaims {
+  sub: string;
+  app_status: AppStatus;
+  app_role: AppRole;
+  grants: Grant[];
+  tagged_team_ids: string[];
+  mv: number;
+}
+
+/** Dual-variant dossier. The API stores both variants and strips one per view. */
+export interface DossierPayload {
+  overview?: unknown;
+  players?: unknown;
+  player_stats?: unknown;
+  results?: unknown;
+  grounds?: unknown;
+  our_strength?: unknown;
+  our_weakness?: unknown;
+  prepare_next_match?: unknown;
+  how_to_beat_them?: unknown;
+}
+
+export interface League {
+  id: string;
+  name: string;
+}
+
+export interface TeamRecord {
+  id: string;
+  league_id: string;
+  name: string;
+}
+
+export interface DossierSnapshot {
+  team_id: string;
+  period: string;
+  version: number;
+  payload: DossierPayload;
+}
+
+export interface UserRecord {
+  id: string;
+  status: AppStatus;
+  role: AppRole;
+  grants: StoredGrant[];
+  tagged_team_ids: string[];
+  membership_version: number;
+  requested_name: string | null;
+  requested_league: string | null;
+  requested_team: string | null;
+}
+
+export interface RequestPatch {
+  requested_name?: string | null;
+  requested_league?: string | null;
+  requested_team?: string | null;
+}
+
+export interface UserIdentity {
+  role: AppRole;
+  membership_version: number;
+}
