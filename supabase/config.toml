@@ -1,0 +1,8 @@
+# Minimal local Supabase CLI config for CricScout.
+# Dashboard equivalent: Authentication -> Hooks -> public.custom_access_token_hook.
+
+project_id = "cricclubs-scout"
+
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"
