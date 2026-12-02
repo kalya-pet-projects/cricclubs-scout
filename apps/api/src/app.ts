@@ -303,7 +303,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
   return app;
 }
 
-/** Default app. Workers and Supabase Edge mount this module's default export. */
+/** Default app. `src/worker.ts` and Supabase Edge mount this. */
 export const app = createApp();
 
 interface AnnotatedTeam {
