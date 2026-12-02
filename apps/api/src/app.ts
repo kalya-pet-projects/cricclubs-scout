@@ -9,6 +9,7 @@ import { DOSSIER_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quot
 import { sanitizeDossier } from './dossier/sanitize.ts';
 import { parseCorsOrigins, resolveEnv, type ApiEnv } from './env.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
+import { isValidPeriod, orderPeriods } from './store/periods.ts';
 import { StoreError, type AppStore } from './store/types.ts';
 import type { AccessClaims, AppStatus, RequestPatch, TeamRecord, UserRecord } from './types.ts';
 
@@ -25,7 +26,6 @@ const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const CORS_ALLOW_HEADERS = ['Authorization', 'Content-Type', 'If-None-Match'];
 const CORS_EXPOSE_HEADERS = ['ETag'];
 
-const PERIOD = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REQUEST_FIELDS = ['requested_name', 'requested_league', 'requested_team'] as const;
 const FORBIDDEN_REQUEST_FIELDS = [
   'status',
@@ -189,16 +189,21 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
 
     const period = c.req.query('period');
-    const selected = period == null || period === '' ? 'last5' : period;
-    if (!PERIOD.test(selected)) return jsonError(c, 400, 'invalid_period');
+    const selected = (period == null || period === '' ? 'last5' : period).trim();
+    if (!isValidPeriod(selected)) return jsonError(c, 400, 'invalid_period');
 
     try {
-      const team = await c.get('store').getTeam(c.req.param('teamId'));
+      const store = c.get('store');
+      const team = await store.getTeam(c.req.param('teamId'));
       if (!team) return jsonError(c, 404, 'not_found');
       const view = resolveTeamView(claims, team.id, team.league_id, c.req.query('view'));
       if (!view) return jsonError(c, 403, 'forbidden');
 
-      const snapshot = await c.get('store').getSnapshot(team.id, selected, view);
+      const [snapshot, listed, leagues] = await Promise.all([
+        store.getSnapshot(team.id, selected, view),
+        store.listPeriods(team.id, view),
+        store.listLeagues(),
+      ]);
       if (!snapshot) return jsonError(c, 404, 'not_found');
 
       const key = dossierCacheKey(snapshot.version, team.id, selected, view);
@@ -208,13 +213,22 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       c.header('ETag', etag);
       if (ifNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
 
+      const periods = listed.includes(selected) ? listed : orderPeriods([...listed, selected]);
+      const leagueName = leagues.find((league) => league.id === team.league_id)?.name ?? '';
       return c.json({
+        ...sanitizeDossier(snapshot.payload, view),
         team_id: team.id,
         league_id: team.league_id,
+        team: {
+          id: team.id,
+          name: team.name,
+          league_id: team.league_id,
+          league_name: leagueName,
+        },
         period: selected,
+        periods,
         view,
         version: snapshot.version,
-        ...sanitizeDossier(snapshot.payload, view),
       });
     } catch (err) {
       return storeFailure(c, err);

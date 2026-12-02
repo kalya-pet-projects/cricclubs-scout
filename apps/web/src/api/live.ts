@@ -1,20 +1,29 @@
 import { isBothPeriod, periodOptions } from '../lib/tabs'
 import { ApiError } from './mock'
+import {
+  arrangePeriods,
+  isSnapshotDossier,
+  isolateView,
+  mapBeat,
+  mapGrounds,
+  mapInsight,
+  mapOverview,
+  mapPlayers,
+  mapPrepare,
+  mapResults,
+  mapStats,
+  periodChoices,
+} from './snapshot'
 import type {
   AdminLists,
   AdminUser,
   Api,
-  BeatArea,
   Dossier,
   Grant,
   GrantInput,
-  Insight,
   League,
   Me,
-  Overview,
   PeriodOption,
-  PrepareNext,
-  StatTable,
   Status,
   TeamSummary,
   View,
@@ -47,8 +56,6 @@ export function resolveApiBaseUrl(explicit: string | undefined, env: ApiBaseEnv)
   if (env.DEV) return DEV_API_ORIGIN
   return ''
 }
-
-const EMPTY_TABLE: StatTable = { columns: [{ key: 'name', label: 'Player' }], rows: [], note: '' }
 
 /**
  * Live client for `apps/api`. Responses are envelopes (`{ leagues }`, `{ teams }`, `{ users }`, `{ user }`).
@@ -225,44 +232,49 @@ function normalizeTeam(raw: unknown, leagueId: string): TeamSummary {
   }
 }
 
-function normalizeDossier(raw: unknown, teamId: string): Dossier {
+export function normalizeDossier(raw: unknown, teamId: string): Dossier {
   const body = isRecord(raw) ? raw : {}
-  if (isUiDossier(body)) {
+  if (isUiDossier(body) && !isSnapshotDossier(body)) {
     const view = body.view === 'self' || body.view === 'opponent' ? body.view : 'opponent'
-    return { ...(body as unknown as Dossier), view, periods: periodOptions((body as unknown as Dossier).periods) }
+    const dossier = body as unknown as Dossier
+    return isolateView({ ...dossier, view, periods: arrangePeriods(periodOptions(dossier.periods)) }, view)
   }
   const view: View = body.view === 'self' ? 'self' : 'opponent'
+  const team = isRecord(body.team) ? body.team : {}
   const periodId = text(body.period) || 'last5'
   const period = { id: isBothPeriod({ id: periodId, label: periodId }) ? 'last5' : periodId, label: periodLabel(periodId) }
-  const periods = periodOptions([
-    { id: 'last5', label: 'Last 5' },
-    ...(period.id === 'last5' ? [] : [period]),
-  ])
-  const teamName = text(body.team_name) || 'Team'
-  return {
+  const periods = periodChoices(body.periods, period)
+  const teamName = text(team.name) || text(body.team_name) || 'Team'
+  const overview = mapOverview(body.overview)
+  const matchCount = isRecord(body.overview) && typeof body.overview.matches === 'number'
+    ? body.overview.matches
+    : typeof body.match_count === 'number'
+      ? body.match_count
+      : overview.record_w + overview.record_l
+  return isolateView({
     view,
     team: {
-      id: text(body.team_id) || teamId,
+      id: text(team.id) || text(body.team_id) || teamId,
       name: teamName,
-      logo: typeof body.logo === 'string' ? body.logo : null,
-      league_id: text(body.league_id),
-      league_name: text(body.league_name),
-      league_code: text(body.league_id),
+      logo: typeof team.logo === 'string' ? team.logo : typeof body.logo === 'string' ? body.logo : null,
+      league_id: text(team.league_id) || text(body.league_id),
+      league_name: text(team.league_name) || text(body.league_name) || text(team.league_id) || text(body.league_id),
+      league_code: text(body.league_code) || text(team.league_id) || text(body.league_id),
     },
     period,
     periods,
-    match_count: 0,
+    match_count: matchCount,
     scan_line: text(body.scan_line),
-    overview: asOverview(body.overview),
-    players: asPlayers(body.players),
-    stats: asStats(body.player_stats ?? body.stats),
-    results: Array.isArray(body.results) ? body.results as Dossier['results'] : [],
-    grounds: asGrounds(body.grounds),
-    how_to_beat: view === 'opponent' ? asBeat(body.how_to_beat_them ?? body.how_to_beat) : undefined,
-    strength: view === 'self' ? asInsight(body.our_strength ?? body.strength) : undefined,
-    weakness: view === 'self' ? asInsight(body.our_weakness ?? body.weakness) : undefined,
-    prepare: view === 'self' ? asPrepare(body.prepare_next_match ?? body.prepare) : undefined,
-  }
+    overview,
+    players: mapPlayers(body.players, body.player_stats),
+    stats: mapStats(body.player_stats ?? body.stats, body.players),
+    results: mapResults(body.results),
+    grounds: mapGrounds(body.grounds),
+    how_to_beat: view === 'opponent' ? mapBeat(body.how_to_beat_them ?? body.how_to_beat) : undefined,
+    strength: view === 'self' ? mapInsight(body.our_strength ?? body.strength, 'strength') : undefined,
+    weakness: view === 'self' ? mapInsight(body.our_weakness ?? body.weakness, 'weakness') : undefined,
+    prepare: view === 'self' ? mapPrepare(body.prepare_next_match ?? body.prepare) : undefined,
+  }, view)
 }
 
 function isUiDossier(body: Record<string, unknown>): boolean {
@@ -273,81 +285,6 @@ function periodLabel(id: string): string {
   if (id === 'last5') return 'Last 5'
   if (isBothPeriod({ id, label: id })) return 'Last 5'
   return id
-}
-
-function asOverview(value: unknown): Overview {
-  if (!isRecord(value) || !Array.isArray(value.form) || !Array.isArray(value.matchups)) return emptyOverview()
-  return value as unknown as Overview
-}
-
-function emptyOverview(): Overview {
-  return {
-    record_w: 0,
-    record_l: 0,
-    win_rate: '–',
-    avg_score: '–',
-    avg_conceded: '–',
-    bat_first: '–',
-    bat_first_detail: '0/0',
-    chase: '–',
-    chase_detail: '0/0',
-    tosses: '–',
-    tosses_detail: '0/0',
-    toss_bat: 0,
-    toss_bowl: 0,
-    form: [],
-    summary: '',
-    standings: null,
-    matchups: [],
-    notes: [],
-  }
-}
-
-function asPlayers(value: unknown): Dossier['players'] {
-  if (!isRecord(value) || !Array.isArray(value.batters)) return emptyPlayers()
-  return value as unknown as Dossier['players']
-}
-
-function emptyPlayers(): Dossier['players'] {
-  return {
-    batters: [],
-    bowlers: [],
-    economical: [],
-    fielders: [],
-    slow: [],
-    expensive: [],
-    low: [],
-    qualifier_note: '',
-  }
-}
-
-function asStats(value: unknown): Dossier['stats'] {
-  if (!isRecord(value) || !isRecord(value.batting)) {
-    return { batting: EMPTY_TABLE, bowling: EMPTY_TABLE, fielding: EMPTY_TABLE, total: EMPTY_TABLE }
-  }
-  return value as unknown as Dossier['stats']
-}
-
-function asGrounds(value: unknown): Dossier['grounds'] {
-  if (!isRecord(value) || !Array.isArray(value.favourite) || !Array.isArray(value.jinxed)) {
-    return { favourite: [], jinxed: [] }
-  }
-  return value as unknown as Dossier['grounds']
-}
-
-function asBeat(value: unknown): { areas: BeatArea[] } | undefined {
-  if (!isRecord(value) || !Array.isArray(value.areas)) return undefined
-  return { areas: value.areas as BeatArea[] }
-}
-
-function asInsight(value: unknown): Insight | undefined {
-  if (!isRecord(value) || typeof value.lead !== 'string') return undefined
-  return value as unknown as Insight
-}
-
-function asPrepare(value: unknown): PrepareNext | undefined {
-  if (!isRecord(value) || typeof value.opponent !== 'string') return undefined
-  return value as unknown as PrepareNext
 }
 
 function isPeriod(value: unknown): value is PeriodOption {

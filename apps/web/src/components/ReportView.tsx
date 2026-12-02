@@ -241,7 +241,18 @@ function Results({ dossier }: { dossier: Dossier }) {
   return (
     <Card icon="📋" title="Last results" tag={dossier.period.label}>
       {dossier.results.length ? dossier.results.map(match => {
-        const tip = `${match.forfeit ? (match.outcome === 'W' ? 'Forfeited win' : 'Forfeited loss') : match.outcome === 'W' ? 'Win' : match.outcome === 'L' ? 'Loss' : 'No result'} · ${match.date} vs ${match.opponent}`
+        const word = match.forfeit && match.outcome === 'W'
+          ? 'Forfeited win'
+          : match.forfeit && match.outcome === 'L'
+            ? 'Forfeited loss'
+            : match.outcome === 'W'
+              ? 'Win'
+              : match.outcome === 'L'
+                ? 'Loss'
+                : match.outcome === 'T'
+                  ? 'Tie'
+                  : 'No result'
+        const tip = `${word} · ${match.date} vs ${match.opponent}`
         return (
           <div className="res" key={match.id}>
             <div className="res-h">
@@ -266,7 +277,7 @@ function Results({ dossier }: { dossier: Dossier }) {
             )}
             <div className="res-f">
               <span className="res-sum">{match.result}</span>
-              <a href={match.scorecard_url} target="_blank" rel="noopener noreferrer">Scorecard</a>
+              {match.scorecard_url ? <a href={match.scorecard_url} target="_blank" rel="noopener noreferrer">Scorecard</a> : null}
             </div>
           </div>
         )

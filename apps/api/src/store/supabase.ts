@@ -13,6 +13,7 @@ import type {
   UserIdentity,
   UserRecord,
 } from '../types.ts';
+import { orderPeriods } from './periods.ts';
 import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult } from './types.ts';
 
 /**
@@ -83,6 +84,21 @@ export class SupabaseStore implements AppStore {
       this.client.from(TABLES.teams).select(TEAM_COLUMNS).eq('id', teamId).maybeSingle(),
     );
     return row ? asTeam(row) : null;
+  }
+
+  async listPeriods(teamId: string, view: TeamView): Promise<string[]> {
+    const rows = await this.rows(
+      this.client
+        .from(TABLES.team_scouting_snapshots)
+        .select('period')
+        .eq('team_id', teamId)
+        .eq('view', view),
+    );
+    const periods: string[] = [];
+    for (const row of rows) {
+      if (typeof row.period === 'string') periods.push(row.period);
+    }
+    return orderPeriods(periods);
   }
 
   async getSnapshot(teamId: string, period: string, view: TeamView): Promise<DossierSnapshot | null> {
@@ -255,9 +271,11 @@ function asTeam(row: Record<string, unknown>): TeamRecord {
 function asSnapshot(row: Record<string, unknown>): DossierSnapshot {
   const version = row.version;
   if (typeof version !== 'number' || !Number.isFinite(version)) throw new StoreError('invalid snapshot version');
+  const view = row.view === 'self' || row.view === 'opponent' ? row.view : undefined;
   return {
     team_id: requiredString(row, 'team_id'),
     period: requiredString(row, 'period'),
+    ...(view ? { view } : {}),
     version,
     payload: asPayload(row.payload),
   };

@@ -29,6 +29,11 @@ export interface TeamDirectoryStore {
 export interface SnapshotStore {
   /** `view` selects the `team_scouting_snapshots.view` row (`self` or `opponent`). */
   getSnapshot(teamId: string, period: string, view: TeamView): Promise<DossierSnapshot | null>;
+  /**
+   * Distinct periods for `(team_id, view)`.
+   * `last5` is first, then season names most recent first. `"Both"` is never included.
+   */
+  listPeriods(teamId: string, view: TeamView): Promise<string[]>;
 }
 
 export interface AdminStore {
