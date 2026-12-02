@@ -5,6 +5,7 @@ const path = require('path');
 const cc = require('./lib/cc');
 const { normMatch } = require('./lib/normalize');
 const store = require('./lib/store');
+const guard = require('./lib/guard');
 const ingest = require('./lib/ingest');
 const { buildStandingsDoc } = require('./lib/standings');
 const { sanitizeLeague, sanitizeTeam, siteUrl, commentFor } = require('./lib/issue');
@@ -43,6 +44,23 @@ function asOfFromTeam(code, team) {
   const times = Object.values((t && t.series) || {}).map(s => s.scrapedAt).filter(Boolean).sort();
   if (!times.length) return '';
   return 'data as of ' + times[times.length - 1].slice(0, 10);
+}
+
+// --allow-shrink, or ALLOW_SHRINK=1, promotes an intentional drop in counts.
+function shrinkAllowed() {
+  return guard.allowShrinkFrom(process.argv, process.env);
+}
+// Stage every write for this command, then promote only if the partial-scan guard passes.
+async function commitScan(work) {
+  try {
+    return await guard.withStaging(store, work, { allowShrink: shrinkAllowed() });
+  } catch (err) {
+    if (err && err.code === 'guard_failed') {
+      console.error(err.message);
+      return finish({ ok: false, kind: 'guard', error: err.message }, 1);
+    }
+    throw err;
+  }
 }
 
 function finish(result, code) {
@@ -195,7 +213,8 @@ function leagueResult(league, extra = {}) {
 }
 
 async function addLeague(input, { refresh = true } = {}) {
-  const res = await ensureLeague(input, { refresh });
+  const res = await commitScan(() => ensureLeague(input, { refresh }));
+  if (res && res.kind === 'guard') return res;
   if (res.error) return finish({ ok: false, error: res.error }, 2);
   store.publish();
   return finish(leagueResult(res.league), 0);
@@ -205,46 +224,55 @@ async function scanOne(input, teamInput, { refreshLeague = false, currentOnly = 
   const teamCheck = sanitizeTeam(teamInput);
   if (!teamCheck.ok) return finish({ ok: false, error: teamCheck.error }, 2);
   if (!teamCheck.value) return addLeague(input, { refresh: true });
-  let res = await ensureLeague(input, { refresh: refreshLeague });
+  const res = await commitScan(async () => {
+    let leagueRes = await ensureLeague(input, { refresh: refreshLeague });
+    if (leagueRes.error) return leagueRes;
+    let league = leagueRes.league;
+    let team = matchTeam(league, teamCheck.value);
+    if (!team) {
+      leagueRes = await ensureLeague(league.code, { refresh: true });
+      if (leagueRes.error) return leagueRes;
+      league = leagueRes.league;
+      team = matchTeam(league, teamCheck.value);
+    }
+    if (!team) {
+      const sample = (league.teams || []).slice(0, 40).join(', ');
+      return { error: `Team "${teamCheck.value}" is not in a cached season of ${league.name}. Teams: ${sample}` };
+    }
+    const scan = await scanTeam(league, team, { currentOnly });
+    if (scan.error) return { error: scan.error };
+    return { league, scan };
+  });
+  if (res && res.kind === 'guard') return res;
   if (res.error) return finish({ ok: false, error: res.error }, 2);
-  let league = res.league;
-  let team = matchTeam(league, teamCheck.value);
-  if (!team) {
-    res = await ensureLeague(league.code, { refresh: true });
-    if (res.error) return finish({ ok: false, error: res.error }, 2);
-    league = res.league;
-    team = matchTeam(league, teamCheck.value);
-  }
-  if (!team) {
-    const sample = (league.teams || []).slice(0, 40).join(', ');
-    return finish({ ok: false, error: `Team "${teamCheck.value}" is not in a cached season of ${league.name}. Teams: ${sample}` }, 2);
-  }
-  const scan = await scanTeam(league, team, { currentOnly });
-  if (scan.error) return finish({ ok: false, error: scan.error }, 2);
   store.publish();
-  const bits = seasonBits(league);
+  const bits = seasonBits(res.league);
   return finish({
     ok: true,
     kind: 'team',
-    code: league.code,
-    name: league.name,
-    team: scan.team,
-    newMatches: scan.newMatches,
+    code: res.league.code,
+    name: res.league.name,
+    team: res.scan.team,
+    newMatches: res.scan.newMatches,
     current: bits.current,
     last: bits.last,
-    url: siteUrl(league.code, scan.team),
-    asOf: asOfFromTeam(league.code, scan.team)
+    url: siteUrl(res.league.code, res.scan.team),
+    asOf: asOfFromTeam(res.league.code, res.scan.team)
   }, 0);
 }
 
 // League ingest (DDCL reader): per season, every completed match (results index) and the official
 // player points. Past seasons load once; the current season again only after the weekend rule.
 async function ingestLeague(input, { force = false } = {}) {
-  const res = await ensureLeague(input, { refresh: false });
+  const res = await commitScan(async () => {
+    const loaded = await ensureLeague(input, { refresh: false });
+    if (loaded.error) return loaded;
+    return { out: await ingestCore(loaded.league, { force }) };
+  });
+  if (res && res.kind === 'guard') return res;
   if (res.error) return finish({ ok: false, error: res.error }, 2);
-  const out = await ingestCore(res.league, { force });
   store.publish();
-  console.log(JSON.stringify(out));
+  console.log(JSON.stringify(res.out));
 }
 async function ingestCore(league, { force = false } = {}) {
   const t0 = Date.now(); const report = {};
@@ -280,28 +308,32 @@ async function ingestCore(league, { force = false } = {}) {
 async function weekly() {
   const leagues = store.listLeagues();
   const summary = [];
-  for (const cached of leagues) {
-    let league = cached;
-    try {
-      const res = await ensureLeague(cached.code, { refresh: true });
-      if (res.league) league = res.league;
-      else console.error('league refresh skipped', cached.code, res.error);
-    } catch (e) {
-      console.error('league refresh failed', cached.code, e.message);
-    }
-    try { await ingestCore(league); } catch (e) { console.error('league ingest failed', league.code, e.message); }
-    await refreshStandings(league, ['current']);
-    const teams = store.listScannedTeams(league.code);
-    for (const t of teams) {
-      if (!matchTeam(league, t.team)) {
-        console.error('skip', t.team, 'not in', league.code);
-        continue;
+  const outcome = await commitScan(async () => {
+    for (const cached of leagues) {
+      let league = cached;
+      try {
+        const res = await ensureLeague(cached.code, { refresh: true });
+        if (res.league) league = res.league;
+        else console.error('league refresh skipped', cached.code, res.error);
+      } catch (e) {
+        console.error('league refresh failed', cached.code, e.message);
       }
-      const scan = await scanTeam(league, t.team, { currentOnly: true });
-      summary.push({ league: league.code, team: t.team, newMatches: scan.newMatches || 0, error: scan.error || null });
-      console.error('weekly', league.code, t.team, scan.error || (scan.newMatches + ' new'));
+      try { await ingestCore(league); } catch (e) { console.error('league ingest failed', league.code, e.message); }
+      await refreshStandings(league, ['current']);
+      const teams = store.listScannedTeams(league.code);
+      for (const t of teams) {
+        if (!matchTeam(league, t.team)) {
+          console.error('skip', t.team, 'not in', league.code);
+          continue;
+        }
+        const scan = await scanTeam(league, t.team, { currentOnly: true });
+        summary.push({ league: league.code, team: t.team, newMatches: scan.newMatches || 0, error: scan.error || null });
+        console.error('weekly', league.code, t.team, scan.error || (scan.newMatches + ' new'));
+      }
     }
-  }
+    return { ok: true, summary };
+  });
+  if (outcome && outcome.kind === 'guard') return outcome;
   store.publish();
   return finish({ ok: true, kind: 'weekly', summary, url: siteUrl(), name: 'weekly', code: '', current: null, last: null, teamCount: summary.length }, 0);
 }
@@ -344,7 +376,11 @@ async function run() {
   if (cmd === 'reparse') {
     const league = store.readLeague(sanitizeLeague(argLeague()));
     if (!league) throw new Error('league not cached');
-    const r = reparseTeam(league, argTeam()); store.publish(); console.log(JSON.stringify(r)); return;
+    const res = await commitScan(() => reparseTeam(league, argTeam()));
+    if (res && res.kind === 'guard') return res;
+    if (!res.error) store.publish();
+    console.log(JSON.stringify(res));
+    return;
   }
   if (cmd === 'run') {
     const mode = process.env.MODE;
@@ -353,7 +389,7 @@ async function run() {
     if (mode === 'scan') return scanOne(process.env.LEAGUE || '', process.env.TEAM || '', { refreshLeague: false });
     return finish({ ok: false, error: 'Unknown MODE. Expected weekly, league, or scan.' }, 1);
   }
-  console.error('Usage: node cli.js publish|league|ingest|scan|weekly|run');
+  console.error('Usage: node cli.js publish|league|ingest|scan|weekly|run [--allow-shrink]');
   process.exitCode = 1;
 }
 

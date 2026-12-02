@@ -1,8 +1,10 @@
 name: Scan
 
 on:
-  # Paused until a scan guard lands. The Monday 02:00 America/Los_Angeles cron
-  # (`0 10 * * 1`) pushed a partial scrape straight to main on 2026-11-24.
+  # The Monday 02:00 America/Los_Angeles cron (`0 10 * * 1`) pushed a partial
+  # scrape straight to main on 2026-11-24. The partial-scan guard now rejects a
+  # shrinking run before anything is committed. Leave this cron commented out
+  # until Kunal re-enables it after reviewing the guard.
   # schedule:
   #   - cron: '0 10 * * 1'
   workflow_dispatch:
@@ -135,7 +137,9 @@ jobs:
         run: node .github/scripts/emit-result.js
       - name: Commit data
         id: commit
-        if: steps.run.outputs.code != ''
+        # code 0 only. A guard rejection (and any other non-zero scraper exit)
+        # must not commit data/store or site/data.
+        if: steps.run.outputs.code == '0'
         env:
           LEAGUE: ${{ needs.prepare.outputs.league }}
           TEAM: ${{ needs.prepare.outputs.team }}
