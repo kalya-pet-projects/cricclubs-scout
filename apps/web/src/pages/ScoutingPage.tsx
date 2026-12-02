@@ -33,7 +33,9 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
     setError(null)
     ;(async () => {
       const who = meProp ?? await api.getMe()
-      const leagueIds = [...new Set(who.grants.map(item => item.league_id))]
+      const leagueIds = who.role === 'admin' && who.status === 'approved'
+        ? (await api.getLeagues()).map(league => league.id)
+        : [...new Set(who.grants.map(item => item.league_id).filter(Boolean))]
       const groups = await Promise.all(leagueIds.map(id => api.getTeams(id)))
       const list = dedupe(groups.flat())
       const initial = initialTeamId(list, sessionStorage.getItem(TEAM_KEY))

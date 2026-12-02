@@ -51,23 +51,25 @@ export interface TeamSummary {
   logo: string | null
   league_id: string
   league_name: string
+  /** Server access view. `self` is the tagged team; `opponent` is everyone else. */
+  view: View
+  /** Derived from `view` for the My Team / Opponents selector. */
   group: 'mine' | 'opponent'
   is_tagged: boolean
   next_opponent: boolean
 }
 
-export interface ApproveBody {
-  league_id: string
-  team_id: string
-  is_tagged: boolean
+/** One row of `grants` on approve and grant replacement. Field names match the API. */
+export interface GrantInput {
+  league: string
+  team: string
   scope: Scope
+  is_tagged: boolean
 }
 
-export interface GrantInput {
-  league_id: string
-  team_id: string
-  is_tagged: boolean
-  scope: Scope
+/** `POST /api/admin/users/:id/approve` accepts only this object. Any other top-level key is rejected. */
+export interface ApproveBody {
+  grants: GrantInput[]
 }
 
 export type AdminUser = Me

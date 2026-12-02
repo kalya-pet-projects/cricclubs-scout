@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api as defaultApi, type Api } from '../api/client'
-import type { AdminLists, ApproveBody, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
+import type { AdminLists, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
 import { Brand } from '../components/ui'
 import { canAccessAdmin } from '../lib/access'
 
@@ -8,7 +8,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
   const [lists, setLists] = useState<AdminLists | null>(null)
   const [leagues, setLeagues] = useState<League[]>([])
   const [teamsByLeague, setTeamsByLeague] = useState<Record<string, TeamSummary[]>>({})
-  const [drafts, setDrafts] = useState<Record<string, ApproveBody>>({})
+  const [drafts, setDrafts] = useState<Record<string, GrantInput>>({})
   const [grants, setGrants] = useState<Record<string, GrantInput[]>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -26,12 +26,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
       setLeagues(leagueList)
       setTeamsByLeague(byLeague)
       setDrafts(Object.fromEntries(users.pending.map(user => [user.id, defaultApprove(user, leagueList, byLeague)])))
-      setGrants(Object.fromEntries(users.active.map(user => [user.id, user.grants.map(item => ({
-        league_id: item.league_id,
-        team_id: item.team_id,
-        is_tagged: item.is_tagged,
-        scope: item.scope,
-      }))])))
+      setGrants(Object.fromEntries(users.active.map(user => [user.id, user.grants.map(toGrantInput)])))
     })().catch(err => {
       if (!cancel) setError(err instanceof Error ? err.message : 'Could not load the admin queue')
     })
@@ -40,21 +35,17 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
 
   async function approve(userId: string) {
     const draft = drafts[userId]
-    if (!draft?.team_id || !draft.league_id) return
+    if (!draft?.league) return
+    if (draft.scope === 'team' && !draft.team) return
     setError(null)
-    const updated = await api.adminApprove(userId, draft)
+    const updated = await api.adminApprove(userId, { grants: [draft] })
     setLists(current => current && ({
       pending: current.pending.filter(user => user.id !== userId),
       active: [...current.active, updated],
     }))
     setGrants(current => ({
       ...current,
-      [userId]: updated.grants.map(item => ({
-        league_id: item.league_id,
-        team_id: item.team_id,
-        is_tagged: item.is_tagged,
-        scope: item.scope,
-      })),
+      [userId]: updated.grants.map(toGrantInput),
     }))
     setMessage(`Approved and tagged ${updated.email}.`)
     if (updated.id === me.id) onChanged?.(updated)
@@ -117,7 +108,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
           {lists.pending.length === 0 ? <p className="note">No pending requests.</p> : null}
           {lists.pending.map(user => {
             const draft = drafts[user.id]
-            const teams = teamsByLeague[draft?.league_id ?? ''] ?? []
+            const teams = teamsByLeague[draft?.league ?? ''] ?? []
             return (
               <article className="grant" key={user.id}>
                 <p className="who"><b>{user.email}</b></p>
@@ -129,10 +120,10 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                     League
                     <select
                       aria-label={`League for ${user.email}`}
-                      value={draft?.league_id ?? ''}
+                      value={draft?.league ?? ''}
                       onChange={event => setDrafts(current => ({
                         ...current,
-                        [user.id]: { ...(current[user.id] ?? emptyApprove()), league_id: event.target.value, team_id: '' },
+                        [user.id]: { ...(current[user.id] ?? emptyGrant()), league: event.target.value, team: '' },
                       }))}
                     >
                       {leagues.map(league => <option key={league.id} value={league.id}>{league.name}</option>)}
@@ -142,10 +133,10 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                     Team
                     <select
                       aria-label={`Team for ${user.email}`}
-                      value={draft?.team_id ?? ''}
+                      value={draft?.team ?? ''}
                       onChange={event => setDrafts(current => ({
                         ...current,
-                        [user.id]: { ...(current[user.id] ?? emptyApprove()), team_id: event.target.value },
+                        [user.id]: { ...(current[user.id] ?? emptyGrant()), team: event.target.value },
                       }))}
                     >
                       <option value="">Select a team</option>
@@ -158,7 +149,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                       checked={draft?.is_tagged ?? true}
                       onChange={event => setDrafts(current => ({
                         ...current,
-                        [user.id]: { ...(current[user.id] ?? emptyApprove()), is_tagged: event.target.checked },
+                        [user.id]: { ...(current[user.id] ?? emptyGrant()), is_tagged: event.target.checked },
                       }))}
                     />
                     Tagged as their team
@@ -170,7 +161,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                       value={draft?.scope ?? 'team'}
                       onChange={event => setDrafts(current => ({
                         ...current,
-                        [user.id]: { ...(current[user.id] ?? emptyApprove()), scope: event.target.value as Scope },
+                        [user.id]: { ...(current[user.id] ?? emptyGrant()), scope: event.target.value as Scope },
                       }))}
                     >
                       <option value="team">team</option>
@@ -189,15 +180,15 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
             <article className="grant" key={user.id}>
               <p className="who"><b>{user.email}</b><span>{user.role} · {user.status}</span></p>
               {(grants[user.id] ?? []).map((item, index) => {
-                const teams = teamsByLeague[item.league_id] ?? []
+                const teams = teamsByLeague[item.league] ?? []
                 return (
                   <div className="stack" key={`${user.id}-${index}`}>
                     <label>
                       League
                       <select
                         aria-label={`League grant ${index + 1} for ${user.email}`}
-                        value={item.league_id}
-                        onChange={event => updateGrant(user.id, index, { league_id: event.target.value, team_id: '' })}
+                        value={item.league}
+                        onChange={event => updateGrant(user.id, index, { league: event.target.value, team: '' })}
                       >
                         {leagues.map(league => <option key={league.id} value={league.id}>{league.name}</option>)}
                       </select>
@@ -206,8 +197,8 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                       Team
                       <select
                         aria-label={`Team grant ${index + 1} for ${user.email}`}
-                        value={item.team_id}
-                        onChange={event => updateGrant(user.id, index, { team_id: event.target.value })}
+                        value={item.team}
+                        onChange={event => updateGrant(user.id, index, { team: event.target.value })}
                       >
                         {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
                       </select>
@@ -254,18 +245,22 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
   }
 }
 
-function emptyApprove(): ApproveBody {
-  return { league_id: '', team_id: '', is_tagged: true, scope: 'team' }
+function emptyGrant(): GrantInput {
+  return { league: '', team: '', is_tagged: true, scope: 'team' }
 }
 
-function defaultApprove(user: Me, leagues: League[], teamsByLeague: Record<string, TeamSummary[]>): ApproveBody {
+function toGrantInput(item: Grant): GrantInput {
+  return { league: item.league_id, team: item.team_id, is_tagged: item.is_tagged, scope: item.scope }
+}
+
+function defaultApprove(user: Me, leagues: League[], teamsByLeague: Record<string, TeamSummary[]>): GrantInput {
   const league = leagues.find(item => item.name.toLowerCase() === (user.requested_league ?? '').trim().toLowerCase()) ?? leagues[0]
   const teams = league ? teamsByLeague[league.id] ?? [] : []
   const wanted = (user.requested_team ?? '').trim().toLowerCase()
-  const team = teams.find(item => item.name.toLowerCase() === wanted) ?? teams.find(item => item.group === 'mine') ?? teams[0]
+  const team = teams.find(item => item.name.toLowerCase() === wanted) ?? teams.find(item => item.view === 'self') ?? teams[0]
   return {
-    league_id: league?.id ?? '',
-    team_id: team?.id ?? '',
+    league: league?.id ?? '',
+    team: team?.id ?? '',
     is_tagged: true,
     scope: 'team',
   }

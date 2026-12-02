@@ -590,6 +590,7 @@ export function createDemoApi(initial: Persona = 'player'): Api {
         logo: LOGOS[team.id] ?? null,
         league_id: LEAGUE,
         league_name: 'DDCL',
+        view: tagged.has(team.id) ? 'self' as const : 'opponent' as const,
         group: tagged.has(team.id) ? 'mine' as const : 'opponent' as const,
         is_tagged: tagged.has(team.id),
         next_opponent: team.id === VODOO && !tagged.has(team.id),
@@ -624,16 +625,19 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       const user = people.get(userId)
       if (!user) throw new ApiError(404, 'User not found')
       user.status = 'approved'
-      const teamKnown = CATALOG.some(team => team.id === body.team_id)
-      if (!teamKnown) throw new ApiError(400, 'Team not found')
-      user.grants = [grant(userId, body.team_id, body.is_tagged, body.scope)]
+      if (body.grants.length > 0) {
+        for (const item of body.grants) {
+          if (item.scope === 'team' && item.team && !CATALOG.some(team => team.id === item.team)) throw new ApiError(400, 'Team not found')
+        }
+        user.grants = body.grants.map(item => grant(userId, item.team, item.is_tagged, item.scope))
+      }
       return clone(user)
     },
     async adminGrants(userId: string, body: { grants: GrantInput[] }) {
       assertAdmin()
       const user = people.get(userId)
       if (!user) throw new ApiError(404, 'User not found')
-      user.grants = body.grants.map(item => grant(userId, item.team_id, item.is_tagged, item.scope))
+      user.grants = body.grants.map(item => grant(userId, item.team, item.is_tagged, item.scope))
       return clone(user)
     },
     async adminRevoke(userId: string) {

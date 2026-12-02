@@ -1,11 +1,10 @@
-import { isBothPeriod } from '../lib/tabs'
 import { ApiError, createDemoApi } from './mock'
+import { createLiveApi as createLiveClient } from './live'
 import type { Api, Persona } from './types'
 
 export { ApiError }
+export { grantsEnvelope } from './live'
 export type { Api } from './types'
-
-const DEFAULT_BASE = 'http://localhost:8787'
 
 export interface ApiOptions {
   demo?: boolean
@@ -15,54 +14,17 @@ export interface ApiOptions {
   getToken?: () => string | null
 }
 
+export function createLiveApi(options: ApiOptions = {}): Api {
+  return createLiveClient({
+    baseUrl: options.baseUrl,
+    fetchImpl: options.fetchImpl,
+    getToken: options.getToken ?? (() => accessToken),
+  })
+}
+
 export function createApi(options: ApiOptions = {}): Api {
   if (options.demo) return createDemoApi(options.persona ?? 'player')
   return createLiveApi(options)
-}
-
-function createLiveApi(options: ApiOptions): Api {
-  const base = (options.baseUrl ?? import.meta.env.VITE_API_BASE_URL ?? DEFAULT_BASE).replace(/\/$/, '')
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
-  const getToken = options.getToken ?? (() => accessToken)
-
-  async function request<T>(path: string, init?: RequestInit): Promise<T> {
-    const headers = new Headers(init?.headers)
-    if (init?.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-    const token = getToken()
-    if (token) headers.set('Authorization', `Bearer ${token}`)
-    const response = await fetchImpl(`${base}${path}`, { ...init, headers })
-    if (!response.ok) {
-      const detail = await response.text()
-      throw new ApiError(response.status, detail || response.statusText)
-    }
-    return response.json() as Promise<T>
-  }
-
-  return {
-    getMe: () => request('/api/me'),
-    patchRequest: body => request('/api/me/request', { method: 'PATCH', body: JSON.stringify(body) }),
-    getLeagues: () => request('/api/leagues'),
-    getTeams: leagueId => request(`/api/leagues/${encodeURIComponent(leagueId)}/teams`),
-    getDossier: (teamId, period) => {
-      const query = period && !isBothPeriod({ id: period, label: period })
-        ? `?period=${encodeURIComponent(period)}`
-        : ''
-      return request(`/api/teams/${encodeURIComponent(teamId)}/dossier${query}`)
-    },
-    adminList: () => request('/api/admin/users'),
-    adminApprove: (userId, body) => request(`/api/admin/users/${encodeURIComponent(userId)}/approve`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-    adminGrants: (userId, body) => request(`/api/admin/users/${encodeURIComponent(userId)}/grants`, {
-      method: 'PUT',
-      body: JSON.stringify(body),
-    }),
-    adminRevoke: userId => request(`/api/admin/users/${encodeURIComponent(userId)}/revoke`, {
-      method: 'POST',
-      body: JSON.stringify({}),
-    }),
-  }
 }
 
 let accessToken: string | null = null
