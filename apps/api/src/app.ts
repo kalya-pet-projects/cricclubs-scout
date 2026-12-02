@@ -198,7 +198,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       const view = resolveTeamView(claims, team.id, team.league_id, c.req.query('view'));
       if (!view) return jsonError(c, 403, 'forbidden');
 
-      const snapshot = await c.get('store').getSnapshot(team.id, selected);
+      const snapshot = await c.get('store').getSnapshot(team.id, selected, view);
       if (!snapshot) return jsonError(c, 404, 'not_found');
 
       const key = dossierCacheKey(snapshot.version, team.id, selected, view);
@@ -253,7 +253,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       }
     }
     try {
-      const user = await c.get('store').approveUser(c.req.param('userId'), grants);
+      const user = await c.get('store').approveUser(c.req.param('userId'), grants, claims.sub);
       return c.json({ user: publicUser(user) });
     } catch (err) {
       return storeFailure(c, err);
@@ -287,7 +287,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       throw err;
     }
     try {
-      const user = await c.get('store').setGrants(c.req.param('userId'), grants);
+      const user = await c.get('store').setGrants(c.req.param('userId'), grants, claims.sub);
       return c.json({ user: publicUser(user) });
     } catch (err) {
       return storeFailure(c, err);

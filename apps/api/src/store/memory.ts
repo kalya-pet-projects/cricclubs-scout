@@ -7,6 +7,7 @@ import type {
   RequestPatch,
   StoredGrant,
   TeamRecord,
+  TeamView,
   UserIdentity,
   UserRecord,
 } from '../types.ts';
@@ -62,7 +63,8 @@ export class InMemoryStore implements AppStore {
     return team ? clone(team) : null;
   }
 
-  async getSnapshot(teamId: string, period: string): Promise<DossierSnapshot | null> {
+  async getSnapshot(teamId: string, period: string, _view?: TeamView): Promise<DossierSnapshot | null> {
+    // Local fixtures keep both dossier variants in one payload. Postgres stores one row per view.
     const snapshot = this.snapshots.find((item) => item.team_id === teamId && item.period === period);
     return snapshot ? clone(snapshot) : null;
   }
@@ -91,7 +93,7 @@ export class InMemoryStore implements AppStore {
     return clone(user);
   }
 
-  async approveUser(userId: string, grants?: StoredGrant[]): Promise<UserRecord> {
+  async approveUser(userId: string, grants?: StoredGrant[], _grantedBy?: string): Promise<UserRecord> {
     const user = this.requireUser(userId);
     if (grants) applyGrants(user, grants);
     user.status = 'approved';
@@ -106,7 +108,7 @@ export class InMemoryStore implements AppStore {
     return clone(user);
   }
 
-  async setGrants(userId: string, grants: StoredGrant[]): Promise<UserRecord> {
+  async setGrants(userId: string, grants: StoredGrant[], _grantedBy?: string): Promise<UserRecord> {
     const user = this.requireUser(userId);
     applyGrants(user, grants);
     user.membership_version += 1;

@@ -9,33 +9,45 @@ import type {
   RequestPatch,
   StoredGrant,
   TeamRecord,
+  TeamView,
   UserIdentity,
   UserRecord,
 } from '../types.ts';
 import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult } from './types.ts';
 
 /**
- * Tables the service-role adapter expects. The access-token hook reads the
- * same profiles and access_grants rows when it stamps the next JWT.
+ * Service-role adapter for supabase/migrations/20261202000001_initial_schema.sql.
  *
- * profiles(id, status, role, membership_version, requested_name, requested_league, requested_team)
- * access_grants(user_id, league, team, scope, is_tagged)
- * leagues(id, name)
- * teams(id, league_id, name)
- * dossier_snapshots(team_id, period, version, payload)
+ * users(id, email, status, role, membership_version, requested_name,
+ *   requested_league, requested_team, created_at, updated_at)
+ * admin_grants(user_id, league_id, team_id, is_tagged, scope, granted_by, granted_at)
+ * leagues(id, cc_code, cc_league_id, name, rules)
+ * teams(id, league_id, cc_team_id, canonical_name, slug)
+ * team_scouting_snapshots(id, team_id, period, view, version, payload, r2_key,
+ *   source_run_id, generated_at)
+ *
+ * API grants stay `{ league, team, scope, is_tagged }`. `league` is `league_id`
+ * and `team` is `team_id`. `teams.canonical_name` is the API team `name`.
  *
  * Authorization does not use the caller's Supabase JWT against RLS.
  * The API checks the access token, then reads with the service role.
- * Snapshots are the data fallback for the hot path: claims decide the view,
- * and this table supplies the dual-variant payload.
+ * Each snapshot row is one view; the highest version is the current payload.
+ * Triggers own `users.membership_version` (status, role, and admin_grants).
  */
 export const TABLES = {
-  profiles: 'profiles',
-  grants: 'access_grants',
+  users: 'users',
+  admin_grants: 'admin_grants',
   leagues: 'leagues',
   teams: 'teams',
-  snapshots: 'dossier_snapshots',
+  team_scouting_snapshots: 'team_scouting_snapshots',
 } as const;
+
+const USER_COLUMNS =
+  'id,email,status,role,membership_version,requested_name,requested_league,requested_team,created_at,updated_at';
+const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,granted_at';
+const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
+const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug';
+const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
 
 export function createSupabaseStoreFromEnv(url: string, serviceRoleKey: string): SupabaseStore {
   if (!url || !serviceRoleKey) {
@@ -55,51 +67,57 @@ export class SupabaseStore implements AppStore {
   }
 
   async listLeagues(): Promise<League[]> {
-    const data = await this.rows(this.client.from(TABLES.leagues).select('id,name'));
+    const data = await this.rows(this.client.from(TABLES.leagues).select(LEAGUE_COLUMNS));
     return data.map(asLeague).sort(byName);
   }
 
   async listTeams(leagueId: string): Promise<TeamRecord[]> {
-    const data = await this.rows(this.client.from(TABLES.teams).select('id,league_id,name').eq('league_id', leagueId));
+    const data = await this.rows(
+      this.client.from(TABLES.teams).select(TEAM_COLUMNS).eq('league_id', leagueId),
+    );
     return data.map(asTeam).sort(byName);
   }
 
   async getTeam(teamId: string): Promise<TeamRecord | null> {
-    const row = await this.maybe(this.client.from(TABLES.teams).select('id,league_id,name').eq('id', teamId).maybeSingle());
+    const row = await this.maybe(
+      this.client.from(TABLES.teams).select(TEAM_COLUMNS).eq('id', teamId).maybeSingle(),
+    );
     return row ? asTeam(row) : null;
   }
 
-  async getSnapshot(teamId: string, period: string): Promise<DossierSnapshot | null> {
+  async getSnapshot(teamId: string, period: string, view: TeamView): Promise<DossierSnapshot | null> {
     const row = await this.maybe(
       this.client
-        .from(TABLES.snapshots)
-        .select('team_id,period,version,payload')
+        .from(TABLES.team_scouting_snapshots)
+        .select(SNAPSHOT_COLUMNS)
         .eq('team_id', teamId)
         .eq('period', period)
+        .eq('view', view)
+        .order('version', { ascending: false })
+        .limit(1)
         .maybeSingle(),
     );
     return row ? asSnapshot(row) : null;
   }
 
   async getUser(userId: string): Promise<UserRecord | null> {
-    const profile = await this.maybe(
-      this.client.from(TABLES.profiles).select('*').eq('id', userId).maybeSingle(),
+    const row = await this.maybe(
+      this.client.from(TABLES.users).select(USER_COLUMNS).eq('id', userId).maybeSingle(),
     );
-    if (!profile) return null;
+    if (!row) return null;
     const grants = await this.rows(
-      this.client.from(TABLES.grants).select('league,team,scope,is_tagged').eq('user_id', userId),
+      this.client.from(TABLES.admin_grants).select(GRANT_COLUMNS).eq('user_id', userId),
     );
-    return toUser(profile, grants);
+    return toUser(row, grants);
   }
 
   async listUsers(status?: AppStatus): Promise<UserRecord[]> {
-    let query = this.client.from(TABLES.profiles).select('*');
+    let query = this.client.from(TABLES.users).select(USER_COLUMNS);
     if (status) query = query.eq('status', status);
-    const profiles = await this.rows(query);
+    const listed = await this.rows(query);
     const users: UserRecord[] = [];
-    for (const profile of profiles) {
-      const id = requiredString(profile, 'id');
-      const user = await this.getUser(id);
+    for (const row of listed) {
+      const user = await this.getUser(requiredString(row, 'id'));
       if (user) users.push(user);
     }
     users.sort((a, b) => a.id.localeCompare(b.id));
@@ -110,8 +128,9 @@ export class SupabaseStore implements AppStore {
     const existing = await this.getUser(userId);
     if (!existing) {
       await this.ok(
-        this.client.from(TABLES.profiles).insert({
+        this.client.from(TABLES.users).insert({
           id: userId,
+          email: userEmail(userId, identity),
           status: 'pending',
           role: identity?.role ?? 'player',
           membership_version: identity?.membership_version ?? 1,
@@ -125,7 +144,7 @@ export class SupabaseStore implements AppStore {
     if (existing.status !== 'pending') throw new StoreError('account is not pending', 'not_pending');
     await this.ok(
       this.client
-        .from(TABLES.profiles)
+        .from(TABLES.users)
         .update({
           requested_name: patch.requested_name !== undefined ? patch.requested_name : existing.requested_name,
           requested_league: patch.requested_league !== undefined ? patch.requested_league : existing.requested_league,
@@ -136,54 +155,34 @@ export class SupabaseStore implements AppStore {
     return this.requireUser(userId);
   }
 
-  async approveUser(userId: string, grants?: StoredGrant[]): Promise<UserRecord> {
-    const existing = await this.requireUser(userId);
-    if (grants) await this.replaceGrants(userId, grants);
-    await this.ok(
-      this.client
-        .from(TABLES.profiles)
-        .update({ status: 'approved', membership_version: existing.membership_version + 1 })
-        .eq('id', userId),
-    );
+  async approveUser(userId: string, grants?: StoredGrant[], grantedBy?: string): Promise<UserRecord> {
+    await this.requireUser(userId);
+    if (grants) await this.replaceGrants(userId, grants, grantedBy);
+    // Status change bumps membership_version in the BEFORE UPDATE trigger.
+    // Grant writes bump it again. Re-read whatever the trigger stored.
+    await this.ok(this.client.from(TABLES.users).update({ status: 'approved' }).eq('id', userId));
     return this.requireUser(userId);
   }
 
   async revokeUser(userId: string): Promise<UserRecord> {
-    const existing = await this.requireUser(userId);
-    await this.ok(
-      this.client
-        .from(TABLES.profiles)
-        .update({ status: 'revoked', membership_version: existing.membership_version + 1 })
-        .eq('id', userId),
-    );
+    await this.requireUser(userId);
+    await this.ok(this.client.from(TABLES.users).update({ status: 'revoked' }).eq('id', userId));
     return this.requireUser(userId);
   }
 
-  async setGrants(userId: string, grants: StoredGrant[]): Promise<UserRecord> {
-    const existing = await this.requireUser(userId);
-    await this.replaceGrants(userId, grants);
-    await this.ok(
-      this.client
-        .from(TABLES.profiles)
-        .update({ membership_version: existing.membership_version + 1 })
-        .eq('id', userId),
-    );
+  async setGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<UserRecord> {
+    await this.requireUser(userId);
+    await this.replaceGrants(userId, grants, grantedBy);
+    // admin_grants insert/delete already bumps users.membership_version.
+    // Writing it here would clobber that trigger with a stale increment.
     return this.requireUser(userId);
   }
 
-  private async replaceGrants(userId: string, grants: StoredGrant[]): Promise<void> {
-    await this.ok(this.client.from(TABLES.grants).delete().eq('user_id', userId));
+  private async replaceGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<void> {
+    await this.ok(this.client.from(TABLES.admin_grants).delete().eq('user_id', userId));
     if (grants.length === 0) return;
     await this.ok(
-      this.client.from(TABLES.grants).insert(
-        grants.map((grant) => ({
-          user_id: userId,
-          league: grant.league,
-          team: grant.team,
-          scope: grant.scope,
-          is_tagged: grant.is_tagged,
-        })),
-      ),
+      this.client.from(TABLES.admin_grants).insert(grants.map((grant) => grantRow(userId, grant, grantedBy))),
     );
   }
 
@@ -194,23 +193,30 @@ export class SupabaseStore implements AppStore {
   }
 
   private async rows(query: DbQuery): Promise<Record<string, unknown>[]> {
-    const { data, error } = await query;
-    if (error) throw new StoreError(error.message);
-    if (!Array.isArray(data)) return [];
-    return data.filter(isRecord);
+    const result = await this.checked(query);
+    if (!Array.isArray(result.data)) return [];
+    return result.data.filter(isRecord);
   }
 
   private async maybe(query: DbQuery): Promise<Record<string, unknown> | null> {
-    const result: DbResult = await query;
-    if (result.error) throw new StoreError(result.error.message);
+    const result = await this.checked(query);
     if (result.data == null) return null;
     if (!isRecord(result.data)) throw new StoreError('unexpected row');
     return result.data;
   }
 
   private async ok(query: DbQuery): Promise<void> {
-    const { error } = await query;
-    if (error) throw new StoreError(error.message);
+    await this.checked(query);
+  }
+
+  private async checked(query: DbQuery): Promise<DbResult> {
+    const result = await query;
+    if (result.error) {
+      const message = result.error.message || 'supabase request failed';
+      console.error(message);
+      throw new StoreError(message);
+    }
+    return result;
   }
 }
 
@@ -242,7 +248,7 @@ function asTeam(row: Record<string, unknown>): TeamRecord {
   return {
     id: requiredString(row, 'id'),
     league_id: requiredString(row, 'league_id'),
-    name: requiredString(row, 'name'),
+    name: requiredString(row, 'canonical_name'),
   };
 }
 
@@ -281,25 +287,37 @@ function asGrant(row: Record<string, unknown>): StoredGrant {
   const scope = row.scope;
   if (scope !== 'league' && scope !== 'team') throw new StoreError('invalid grant scope');
   return {
-    league: requiredString(row, 'league'),
-    team: typeof row.team === 'string' ? row.team : '',
+    league: requiredString(row, 'league_id'),
+    team: requiredString(row, 'team_id'),
     scope,
     is_tagged: row.is_tagged === true,
   };
 }
 
-function toUser(profile: Record<string, unknown>, grantRows: Record<string, unknown>[]): UserRecord {
+function grantRow(userId: string, grant: StoredGrant, grantedBy?: string): Record<string, unknown> {
+  const row: Record<string, unknown> = {
+    user_id: userId,
+    league_id: grant.league,
+    team_id: grant.team,
+    is_tagged: grant.is_tagged,
+    scope: grant.scope,
+  };
+  if (typeof grantedBy === 'string' && grantedBy.length > 0) row.granted_by = grantedBy;
+  return row;
+}
+
+function toUser(row: Record<string, unknown>, grantRows: Record<string, unknown>[]): UserRecord {
   const grants = grantRows.map(asGrant);
   return {
-    id: requiredString(profile, 'id'),
-    status: asStatus(profile.status),
-    role: asRole(profile.role),
+    id: requiredString(row, 'id'),
+    status: asStatus(row.status),
+    role: asRole(row.role),
     grants,
     tagged_team_ids: taggedTeamIds(grants),
-    membership_version: typeof profile.membership_version === 'number' ? profile.membership_version : 0,
-    requested_name: nullableString(profile.requested_name),
-    requested_league: nullableString(profile.requested_league),
-    requested_team: nullableString(profile.requested_team),
+    membership_version: typeof row.membership_version === 'number' ? row.membership_version : 0,
+    requested_name: nullableString(row.requested_name),
+    requested_league: nullableString(row.requested_league),
+    requested_team: nullableString(row.requested_team),
   };
 }
 
@@ -307,6 +325,12 @@ function nullableString(value: unknown): string | null {
   if (value == null) return null;
   if (typeof value !== 'string') throw new StoreError('invalid text column');
   return value;
+}
+
+function userEmail(userId: string, identity?: UserIdentity): string {
+  const email = identity?.email?.trim();
+  if (email) return email;
+  return `${userId}@users.cricscout.invalid`;
 }
 
 function byName<T extends { name: string; id: string }>(a: T, b: T): number {

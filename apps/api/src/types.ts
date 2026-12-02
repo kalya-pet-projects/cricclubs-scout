@@ -80,4 +80,6 @@ export interface RequestPatch {
 export interface UserIdentity {
   role: AppRole;
   membership_version: number;
+  /** Present when the caller knows the auth email. The users row requires one. */
+  email?: string;
 }

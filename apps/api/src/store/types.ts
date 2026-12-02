@@ -5,6 +5,7 @@ import type {
   RequestPatch,
   StoredGrant,
   TeamRecord,
+  TeamView,
   UserIdentity,
   UserRecord,
 } from '../types.ts';
@@ -26,31 +27,35 @@ export interface TeamDirectoryStore {
 }
 
 export interface SnapshotStore {
-  getSnapshot(teamId: string, period: string): Promise<DossierSnapshot | null>;
+  /** `view` selects the `team_scouting_snapshots.view` row (`self` or `opponent`). */
+  getSnapshot(teamId: string, period: string, view: TeamView): Promise<DossierSnapshot | null>;
 }
 
 export interface AdminStore {
   getUser(userId: string): Promise<UserRecord | null>;
   listUsers(status?: AppStatus): Promise<UserRecord[]>;
   updateRequest(userId: string, patch: RequestPatch, identity?: UserIdentity): Promise<UserRecord>;
-  approveUser(userId: string, grants?: StoredGrant[]): Promise<UserRecord>;
+  approveUser(userId: string, grants?: StoredGrant[], grantedBy?: string): Promise<UserRecord>;
   revokeUser(userId: string): Promise<UserRecord>;
-  setGrants(userId: string, grants: StoredGrant[]): Promise<UserRecord>;
+  setGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<UserRecord>;
 }
 
 export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore {}
 
 export interface DbResult {
   data: unknown;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 }
 
 export interface DbQuery extends PromiseLike<DbResult> {
   select(columns?: string): DbQuery;
   insert(values: unknown): DbQuery;
+  upsert(values: unknown, options?: Record<string, unknown>): DbQuery;
   update(values: Record<string, unknown>): DbQuery;
   delete(): DbQuery;
   eq(column: string, value: unknown): DbQuery;
+  order(column: string, options?: { ascending?: boolean }): DbQuery;
+  limit(count: number): DbQuery;
   maybeSingle(): DbQuery;
 }
 
