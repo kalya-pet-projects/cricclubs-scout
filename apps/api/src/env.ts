@@ -1,5 +1,6 @@
 export interface ApiEnv {
   PORT?: string;
+  CORS_ORIGINS?: string;
   JWT_SECRET?: string;
   JWT_PUBLIC_KEY?: string;
   JWT_JWKS_URL?: string;
@@ -11,6 +12,7 @@ export interface ApiEnv {
 
 const NAMES = [
   'PORT',
+  'CORS_ORIGINS',
   'JWT_SECRET',
   'JWT_PUBLIC_KEY',
   'JWT_JWKS_URL',
@@ -19,6 +21,21 @@ const NAMES = [
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
 ] as const;
+
+const DEFAULT_CORS_ORIGINS = ['http://localhost:5173'];
+
+/**
+ * Comma-separated browser origins. Blank and unset values use the Vite dev origin.
+ * Entries are trimmed; empty segments are dropped.
+ */
+export function parseCorsOrigins(value: string | undefined): string[] {
+  if (value === undefined || value.trim() === '') return [...DEFAULT_CORS_ORIGINS];
+  const origins = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return origins.length > 0 ? origins : [...DEFAULT_CORS_ORIGINS];
+}
 
 type EnvName = (typeof NAMES)[number];
 

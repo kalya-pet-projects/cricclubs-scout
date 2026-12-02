@@ -128,3 +128,129 @@ test('parseClaims fails closed on a widened scope', () => {
   assert.throws(() => parseClaims({ sub: 'u', app_status: 'approved', app_role: 'player', grants: [{ league: 'srca', team: '', scope: 'everyone' }], tagged_team_ids: [], mv: 1 }));
   assert.throws(() => parseClaims({ sub: 'u', app_status: 'approved', app_role: 'coach', grants: [], tagged_team_ids: [], mv: 1 }));
 });
+
+function claimPayload(value: AccessClaims): Record<string, unknown> {
+  return {
+    app_status: value.app_status,
+    app_role: value.app_role,
+    grants: value.grants,
+    tagged_team_ids: value.tagged_team_ids,
+    mv: value.mv,
+  };
+}
+
+function unsignedToken(payload: Record<string, unknown>, alg = 'none'): string {
+  const header = Buffer.from(JSON.stringify({ alg, typ: 'JWT' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `${header}.${body}.`;
+}
+
+test('ES256 SPKI and JWKS both verify', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true });
+  const pem = await exportSPKI(publicKey);
+  const value = claims({ sub: 'player-es', tagged_team_ids: ['dabangg'] });
+  const token = await new SignJWT(claimPayload(value))
+    .setProtectedHeader({ alg: 'ES256', kid: 'es256-test' })
+    .setSubject(value.sub)
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(privateKey);
+
+  const store = new InMemoryStore();
+  seedWorld(store);
+  const pemApp = createApp({ store, verify: createJoseVerifier({ JWT_PUBLIC_KEY: pem }) });
+  const pemRes = await pemApp.request('/api/teams/dabangg/dossier', { headers: auth(token) });
+  assert.equal(pemRes.status, 200);
+  assert.equal(((await pemRes.json()) as { view: string }).view, 'self');
+
+  const jwk = await exportJWK(publicKey);
+  jwk.alg = 'ES256';
+  jwk.use = 'sig';
+  jwk.kid = 'es256-test';
+  const server = createServer((_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ keys: [jwk] }));
+  });
+  const port = await listen(server);
+  try {
+    const jwksApp = createApp({
+      store,
+      verify: createJoseVerifier({ JWT_JWKS_URL: `http://127.0.0.1:${port}/.well-known/jwks.json` }),
+    });
+    const jwksRes = await jwksApp.request('/api/teams/dabangg/dossier', { headers: auth(token) });
+    assert.equal(jwksRes.status, 200);
+    assert.equal(((await jwksRes.json()) as { view: string }).view, 'self');
+  } finally {
+    await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
+  }
+});
+
+test('HS256 and ES256 verifiers reject each other and alg none', async () => {
+  const { publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true });
+  const pem = await exportSPKI(publicKey);
+  const value = claims({ sub: 'player-es', tagged_team_ids: ['dabangg'] });
+  const esToken = await new SignJWT(claimPayload(value))
+    .setProtectedHeader({ alg: 'ES256', kid: 'es256-test' })
+    .setSubject(value.sub)
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(privateKey);
+  const hsToken = await sign(value);
+  const confused = await sign(value, pem);
+  const none = unsignedToken({ ...claimPayload(value), sub: value.sub });
+
+  const store = new InMemoryStore();
+  seedWorld(store);
+  const hmacApp = createApp({ store, verify: createJoseVerifier({ JWT_SECRET: SECRET }) });
+  const spkiApp = createApp({ store, verify: createJoseVerifier({ JWT_PUBLIC_KEY: pem }) });
+
+  for (const token of [esToken, none]) {
+    const res = await hmacApp.request('/api/teams/dabangg/dossier', { headers: auth(token) });
+    assert.equal(res.status, 401);
+    assert.deepEqual(await res.json(), { error: 'unauthorized' });
+  }
+
+  for (const token of [hsToken, confused, none]) {
+    const res = await spkiApp.request('/api/teams/dabangg/dossier', { headers: auth(token) });
+    assert.equal(res.status, 401);
+    assert.deepEqual(await res.json(), { error: 'unauthorized' });
+  }
+
+  const jwk = await exportJWK(publicKey);
+  jwk.alg = 'ES256';
+  jwk.use = 'sig';
+  jwk.kid = 'es256-test';
+  const hmacJwk = {
+    kty: 'oct',
+    k: Buffer.from(SECRET).toString('base64url'),
+    alg: 'HS256',
+    use: 'sig',
+    kid: 'hmac-test',
+  };
+  const hsAgainstJwks = await new SignJWT(claimPayload(value))
+    .setProtectedHeader({ alg: 'HS256', kid: 'hmac-test' })
+    .setSubject(value.sub)
+    .setIssuedAt()
+    .setExpirationTime('10m')
+    .sign(new TextEncoder().encode(SECRET));
+  const server = createServer((_req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ keys: [jwk, hmacJwk] }));
+  });
+  const port = await listen(server);
+  try {
+    const jwksApp = createApp({
+      store,
+      verify: createJoseVerifier({ JWT_JWKS_URL: `http://127.0.0.1:${port}/.well-known/jwks.json` }),
+    });
+    for (const token of [hsToken, hsAgainstJwks, confused, none]) {
+      const res = await jwksApp.request('/api/teams/dabangg/dossier', { headers: auth(token) });
+      assert.equal(res.status, 401);
+      assert.deepEqual(await res.json(), { error: 'unauthorized' });
+    }
+    const ok = await jwksApp.request('/api/teams/dabangg/dossier', { headers: auth(esToken) });
+    assert.equal(ok.status, 200);
+  } finally {
+    await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
+  }
+});
