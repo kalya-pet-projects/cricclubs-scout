@@ -1,7 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+
+// publish() rebuilds site JSON. Keep that output out of the repo.
+const siteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-publish-'));
+process.env.SITE_DIR = siteDir;
+test.after(() => fs.rmSync(siteDir, { recursive: true, force: true }));
 const store = require('../lib/store');
 
 test('cached Bay Area Falcons report keeps match facts and drops raw dismissals', () => {
@@ -22,9 +28,12 @@ test('cached Bay Area Falcons report keeps match facts and drops raw dismissals'
 });
 
 test('publish writes relative site JSON', () => {
+  assert.equal(store.SITE, siteDir);
+  assert.ok(path.relative(store.ROOT, store.SITE).startsWith('..'));
   const index = store.publish();
-  assert.equal(index.leagues.length, 1);
-  assert.equal(index.leagues[0].code, 'DublinandDanvilleCricketLeague');
+  const ddcl = index.leagues.find(l => l.code === 'DublinandDanvilleCricketLeague');
+  assert.ok(ddcl);
+  assert.equal(index.leagues.length, store.listLeagues().length);
   const team = path.join(store.SITE, 'leagues', 'dublinanddanvillecricketleague', 'teams', 'bay-area-falcons.json');
   const tipsy = path.join(store.SITE, 'leagues', 'dublinanddanvillecricketleague', 'teams', 'tipsy-bulls.json');
   assert.ok(fs.existsSync(team));
