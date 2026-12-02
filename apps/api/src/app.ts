@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { cors } from 'hono/cors';
 import { isTagged, resolveTeamView } from './auth/access.ts';
 import { bearerToken } from './auth/bearer.ts';
 import { parseClaims } from './auth/claims.ts';
@@ -6,7 +7,7 @@ import { InputError, parseStoredGrants } from './auth/grants.ts';
 import type { TokenVerifier } from './auth/jwt.ts';
 import { DOSSIER_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
 import { sanitizeDossier } from './dossier/sanitize.ts';
-import { resolveEnv, type ApiEnv } from './env.ts';
+import { parseCorsOrigins, resolveEnv, type ApiEnv } from './env.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { StoreError, type AppStore } from './store/types.ts';
 import type { AccessClaims, AppStatus, RequestPatch, TeamRecord, UserRecord } from './types.ts';
@@ -19,6 +20,10 @@ type AppEnv = {
     verify: TokenVerifier;
   };
 };
+
+const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+const CORS_ALLOW_HEADERS = ['Authorization', 'Content-Type', 'If-None-Match'];
+const CORS_EXPOSE_HEADERS = ['ETag'];
 
 const PERIOD = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REQUEST_FIELDS = ['requested_name', 'requested_league', 'requested_team'] as const;
@@ -39,6 +44,19 @@ type AppContext = Context<AppEnv>;
 
 export function createApp(deps?: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  // Browsers omit Authorization on preflight, so CORS answers OPTIONS before auth.
+  app.use('*', async (c, next) => {
+    const origins = parseCorsOrigins(resolveEnv(c.env).CORS_ORIGINS);
+    return cors({
+      origin: origins,
+      allowMethods: CORS_METHODS,
+      allowHeaders: CORS_ALLOW_HEADERS,
+      exposeHeaders: CORS_EXPOSE_HEADERS,
+      credentials: false,
+      maxAge: 600,
+    })(c, next);
+  });
 
   app.use('*', async (c, next) => {
     const resolved = deps ?? createDepsFromEnv(resolveEnv(c.env));

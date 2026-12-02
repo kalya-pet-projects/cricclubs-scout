@@ -324,8 +324,8 @@ test('dossier cache is private, varies on Authorization, and splits self from op
   assert.equal(opponentRes.status, 200);
   assert.equal(selfRes.headers.get('cache-control'), 'private, max-age=300');
   assert.equal(opponentRes.headers.get('cache-control'), 'private, max-age=300');
-  assert.equal(selfRes.headers.get('vary'), 'Authorization');
-  assert.equal(opponentRes.headers.get('vary'), 'Authorization');
+  assert.equal(selfRes.headers.get('vary'), 'Authorization, Origin');
+  assert.equal(opponentRes.headers.get('vary'), 'Authorization, Origin');
 
   const selfTag = selfRes.headers.get('etag');
   const opponentTag = opponentRes.headers.get('etag');
