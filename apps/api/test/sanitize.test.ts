@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dossierCacheKey, ifNoneMatch, quotedEtag } from '../src/dossier/headers.ts';
+import { dossierCacheKey, ifNoneMatch, periodsFingerprint, quotedEtag } from '../src/dossier/headers.ts';
 import { sanitizeDossier } from '../src/dossier/sanitize.ts';
 import type { DossierPayload } from '../src/types.ts';
 import { MARKER, hasKey } from '../testing/fixture.ts';
@@ -46,12 +46,32 @@ test('opponent keeps how to beat them and drops preparation fields', () => {
   assert.equal(source.our_strength, MARKER.strength);
 });
 
-test('etag key includes the resolved view', () => {
-  const selfKey = dossierCacheKey(4, 'dabangg', 'last5', 'self');
-  const opponentKey = dossierCacheKey(4, 'dabangg', 'last5', 'opponent');
-  assert.equal(selfKey, 'v4:dabangg:last5:self');
-  assert.equal(opponentKey, 'v4:dabangg:last5:opponent');
+test('etag key includes the envelope revision, periods, and the resolved view', () => {
+  const periods = ['last5', 'DDCL Fall 2026'];
+  const selfKey = dossierCacheKey(4, 'dabangg', 'last5', 'self', periods);
+  const opponentKey = dossierCacheKey(4, 'dabangg', 'last5', 'opponent', periods);
+  const added = dossierCacheKey(4, 'dabangg', 'last5', 'self', [...periods, 'DDCL Spring 2027']);
+  assert.equal(periodsFingerprint(['last5']), '5bb23ed4ec058cb3f58de3409a4bd336');
+  assert.equal(periodsFingerprint(periods), periodsFingerprint([...periods]));
+  assert.notEqual(periodsFingerprint(periods), periodsFingerprint([...periods].reverse()));
+  assert.match(periodsFingerprint(periods), /^[0-9a-f]{32}$/);
+  assert.equal(selfKey, `r2:v4:dabangg:last5:self:${periodsFingerprint(periods)}`);
+  assert.equal(opponentKey, `r2:v4:dabangg:last5:opponent:${periodsFingerprint(periods)}`);
+  assert.notEqual(selfKey, opponentKey);
+  assert.notEqual(selfKey, added);
+  assert.equal(quotedEtag(selfKey), `"${selfKey}"`);
   assert.notEqual(quotedEtag(selfKey), quotedEtag(opponentKey));
   assert.equal(ifNoneMatch(`W/${quotedEtag(selfKey)}, "other"`, quotedEtag(selfKey)), true);
   assert.equal(ifNoneMatch(quotedEtag(opponentKey), quotedEtag(selfKey)), false);
+  assert.equal(ifNoneMatch('"v4:dabangg:last5:self"', quotedEtag(selfKey)), false);
+  assert.equal(ifNoneMatch('"v1:dabangg:last5:self"', quotedEtag(selfKey)), false);
+
+  const spaced = dossierCacheKey(4, 'chhavas', 'DDCL Fall 2026', 'self', periods);
+  assert.equal(spaced.includes(' '), false);
+  assert.equal(spaced.includes('"'), false);
+  assert.equal(spaced, `r2:v4:chhavas:${encodeURIComponent('DDCL Fall 2026')}:self:${periodsFingerprint(periods)}`);
+  assert.match(quotedEtag(spaced), /^"[!#-\x7E]+"$/);
+  assert.equal(quotedEtag('a b"c'), '"a%20b%22c"');
+  const fancy = "St. Mary\u2019s 2026";
+  assert.match(quotedEtag(dossierCacheKey(1, 'club', fancy, 'opponent', ['last5', fancy])), /^"[!#-\x7E]+"$/);
 });

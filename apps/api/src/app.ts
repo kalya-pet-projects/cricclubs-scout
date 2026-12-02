@@ -206,14 +206,14 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       ]);
       if (!snapshot) return jsonError(c, 404, 'not_found');
 
-      const key = dossierCacheKey(snapshot.version, team.id, selected, view);
+      const periods = listed.includes(selected) ? listed : orderPeriods([...listed, selected]);
+      const key = dossierCacheKey(snapshot.version, team.id, selected, view, periods);
       const etag = quotedEtag(key);
       c.header('Cache-Control', DOSSIER_CACHE_CONTROL);
       c.header('Vary', DOSSIER_VARY);
       c.header('ETag', etag);
       if (ifNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
 
-      const periods = listed.includes(selected) ? listed : orderPeriods([...listed, selected]);
       const leagueName = leagues.find((league) => league.id === team.league_id)?.name ?? '';
       return c.json({
         ...sanitizeDossier(snapshot.payload, view),

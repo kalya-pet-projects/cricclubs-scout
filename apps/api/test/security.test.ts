@@ -4,7 +4,7 @@ import { InMemoryStore } from '../src/store/memory.ts';
 import { createApp } from '../src/app.ts';
 import type { TokenVerifier } from '../src/auth/jwt.ts';
 import type { AccessClaims } from '../src/types.ts';
-import { MARKER, auth, claims, createFixture, hasKey, seedWorld, user, type Fixture } from '../testing/fixture.ts';
+import { MARKER, SEEDED_PERIODS, auth, claims, createFixture, dossierEtag, hasKey, seedWorld, user, type Fixture } from '../testing/fixture.ts';
 
 function world(): Fixture {
   const fx = createFixture();
@@ -70,7 +70,7 @@ test('tagged player dossier is self and ignores ?view=opponent', async () => {
     assert.ok(body.grounds);
     assert.equal(hasKey(body, 'how_to_beat_them'), false);
     assert.equal(JSON.stringify(body).includes(MARKER.beat), false);
-    assert.equal(res.headers.get('etag'), '"v4:dabangg:last5:self"');
+    assert.equal(res.headers.get('etag'), dossierEtag(4, 'dabangg', 'last5', 'self', SEEDED_PERIODS));
   }
 });
 
@@ -95,7 +95,8 @@ test('league-scoped player dossier is opponent and ignores ?view=self', async ()
     assert.equal(JSON.stringify(body).includes(MARKER.strength), false);
     assert.equal(JSON.stringify(body).includes(MARKER.weakness), false);
     assert.equal(JSON.stringify(body).includes(MARKER.prepare), false);
-    assert.match(res.headers.get('etag') ?? '', /:opponent"$/);
+    const teamId = new URL(path, 'http://localhost').pathname.split('/')[3] ?? '';
+    assert.equal(res.headers.get('etag'), dossierEtag(4, teamId, 'last5', 'opponent', SEEDED_PERIODS));
   }
 });
 
@@ -329,15 +330,15 @@ test('dossier cache is private, varies on Authorization, and splits self from op
 
   const selfTag = selfRes.headers.get('etag');
   const opponentTag = opponentRes.headers.get('etag');
-  assert.equal(selfTag, '"v4:dabangg:last5:self"');
-  assert.equal(opponentTag, '"v4:dabangg:last5:opponent"');
+  assert.equal(selfTag, dossierEtag(4, 'dabangg', 'last5', 'self', SEEDED_PERIODS));
+  assert.equal(opponentTag, dossierEtag(4, 'dabangg', 'last5', 'opponent', SEEDED_PERIODS));
   assert.notEqual(selfTag, opponentTag);
 
   const again = await app.request('/api/teams/dabangg/dossier', { headers: auth('self') });
   assert.equal(again.headers.get('etag'), selfTag);
 
   const current = await app.request('/api/teams/dabangg/dossier?period=current', { headers: auth('self') });
-  assert.equal(current.headers.get('etag'), '"v5:dabangg:current:self"');
+  assert.equal(current.headers.get('etag'), dossierEtag(5, 'dabangg', 'current', 'self', SEEDED_PERIODS));
   assert.equal((await bodyOf(current)).view, 'self');
 
   const cached = await app.request('/api/teams/dabangg/dossier', {

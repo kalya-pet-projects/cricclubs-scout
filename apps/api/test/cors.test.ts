@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createFixture, auth, claims, seedWorld } from '../testing/fixture.ts';
+import { SEEDED_PERIODS, auth, claims, createFixture, dossierEtag, seedWorld } from '../testing/fixture.ts';
 import { parseCorsOrigins } from '../src/env.ts';
 
 const DOSSIER = '/api/teams/dabangg/dossier';
@@ -77,7 +77,7 @@ test('GET dossier exposes ETag to the allowed browser origin', async () => {
     headers: { ...auth(token), Origin: 'http://localhost:5173' },
   });
   assert.equal(res.status, 200);
-  assert.equal(res.headers.get('etag'), '"v4:dabangg:last5:self"');
+  assert.equal(res.headers.get('etag'), dossierEtag(4, 'dabangg', 'last5', 'self', SEEDED_PERIODS));
   assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5173');
   assert.ok(allowedHeader(res, 'access-control-expose-headers').includes('ETag'));
 });
