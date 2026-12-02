@@ -47,6 +47,10 @@ jobs:
         if: hashFiles('supabase/tests/schema.test.mjs') != ''
         run: node --test supabase/tests/schema.test.mjs
 
+      - name: Run Supabase importer tests
+        if: hashFiles('supabase/import/importer.test.mjs') != ''
+        run: node --test supabase/import/importer.test.mjs
+
       - name: Test apps/api
         if: hashFiles('apps/api/package.json') != ''
         working-directory: apps/api
