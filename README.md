@@ -2,7 +2,7 @@
 
 Free [CricClubs](https://cricclubs.com) team scouting site. The pages are static JSON on GitHub Pages. A GitHub Actions workflow runs the scraper (headless Chrome) and commits the cache back to `main`.
 
-Site: <https://kunal1985.github.io/cricclubs-scout/>
+Site: <https://kalya-pet-projects.github.io/cricclubs-scout/>
 
 There is no server to host. Plain fetches of CricClubs get a Cloudflare 403, and the JSON API expects headers the site itself adds, so the scraper opens the public pages in Chrome and keeps the responses the page already requested.
 
@@ -63,7 +63,7 @@ Pushes made with `GITHUB_TOKEN` do not start another workflow, so the scan workf
 After this is merged to `main`:
 
 1. **Settings → Actions → General → Workflow permissions → Read and write permissions.** Job-level `contents: write` cannot exceed this. Without it, scans cannot commit and the label workflow cannot create `scan-request`.
-2. **Settings → Pages → Build and deployment → Source: GitHub Actions.** The expected URL is <https://kunal1985.github.io/cricclubs-scout/>.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.** The expected URL is <https://kalya-pet-projects.github.io/cricclubs-scout/>.
 3. If the `github-pages` environment asks for approval, approve the deployment from the default branch.
 4. If `main` is protected, allow `github-actions[bot]` to push data commits (or the scan workflow will fail at `git push`).
 5. Run **Actions → Ensure labels** once if the first push did not create `scan-request`. The issue form only applies labels that already exist.
