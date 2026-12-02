@@ -100,6 +100,10 @@ function rlsSql() {
   return readRepo('migrations/20261202000002_rls_and_jwt_hook.sql');
 }
 
+function hardenSql() {
+  return readRepo('migrations/20261202000003_harden_security_definer_execute.sql');
+}
+
 function stripComments(sql) {
   return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
 }
@@ -306,6 +310,58 @@ test('custom access token hook is locked to supabase_auth_admin', () => {
   );
 });
 
+const TRIGGER_EXECUTE = [
+  'public.bump_membership_on_grant_change()',
+  'public.enforce_user_column_privileges()',
+  'public.handle_new_user()',
+  'public.rls_auto_enable()'
+];
+
+const HELPER_EXECUTE = [
+  'public.can_view_opponent_team(uuid)',
+  'public.has_league_access(uuid)',
+  'public.is_admin()',
+  'public.is_approved_user()',
+  'public.is_tagged(uuid)',
+  'public.non_admin_user_update_ok(uuid, text, text, text, integer)'
+];
+
+test('hardening migration locks security-definer execute on all 10 functions', () => {
+  const sql = norm(hardenSql());
+  assert.equal(TRIGGER_EXECUTE.length + HELPER_EXECUTE.length, 10);
+  assert.match(sql, /if not exists \(select 1 from pg_roles where rolname = 'anon'\)/);
+  assert.match(sql, /if not exists \(select 1 from pg_roles where rolname = 'authenticated'\)/);
+  assert.match(sql, /to_regprocedure\('public\.rls_auto_enable\(\)'\) is not null/);
+
+  for (const signature of TRIGGER_EXECUTE) {
+    const pattern = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(
+      sql,
+      new RegExp(`revoke execute on function ${pattern} from authenticated, anon, public`),
+      `${signature} must revoke execute from authenticated, anon, and public`
+    );
+  }
+
+  for (const signature of HELPER_EXECUTE) {
+    const pattern = signature.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(
+      sql,
+      new RegExp(`revoke execute on function ${pattern} from anon, public`),
+      `${signature} must revoke execute from anon and public`
+    );
+    assert.match(
+      sql,
+      new RegExp(`grant execute on function ${pattern} to authenticated`),
+      `${signature} must keep execute for authenticated`
+    );
+    assert.doesNotMatch(
+      sql,
+      new RegExp(`revoke execute on function ${pattern} from [^;]*\\bauthenticated\\b`),
+      `${signature} must not revoke execute from authenticated`
+    );
+  }
+});
+
 test('local config enables the custom access token hook', () => {
   const toml = readRepo('config.toml');
   assert.match(toml, /\[auth\.hook\.custom_access_token\]/);
@@ -373,6 +429,54 @@ function psql(bin, socketDir, port, sql) {
 }
 
 const LIVE_SQL = `
+do $$
+declare
+  fn text;
+  security_definer_fns text[] := array[
+    'public.handle_new_user()',
+    'public.bump_membership_on_grant_change()',
+    'public.enforce_user_column_privileges()',
+    'public.is_admin()',
+    'public.is_approved_user()',
+    'public.is_tagged(uuid)',
+    'public.has_league_access(uuid)',
+    'public.can_view_opponent_team(uuid)',
+    'public.non_admin_user_update_ok(uuid, text, text, text, integer)',
+    'public.custom_access_token_hook(jsonb)'
+  ];
+  trigger_fns text[] := array[
+    'public.handle_new_user()',
+    'public.bump_membership_on_grant_change()',
+    'public.enforce_user_column_privileges()'
+  ];
+  helper_fns text[] := array[
+    'public.is_admin()',
+    'public.is_approved_user()',
+    'public.is_tagged(uuid)',
+    'public.has_league_access(uuid)',
+    'public.can_view_opponent_team(uuid)',
+    'public.non_admin_user_update_ok(uuid, text, text, text, integer)'
+  ];
+begin
+  foreach fn in array security_definer_fns loop
+    if has_function_privilege('anon', fn, 'execute') then
+      raise exception 'anon must not execute %', fn;
+    end if;
+  end loop;
+
+  foreach fn in array trigger_fns loop
+    if has_function_privilege('authenticated', fn, 'execute') then
+      raise exception 'authenticated must not execute trigger function %', fn;
+    end if;
+  end loop;
+
+  foreach fn in array helper_fns loop
+    if not has_function_privilege('authenticated', fn, 'execute') then
+      raise exception 'authenticated must execute rls helper %', fn;
+    end if;
+  end loop;
+end $$;
+
 insert into auth.users (id, email) values
   ('11111111-1111-1111-1111-111111111111', 'tagged@example.com'),
   ('22222222-2222-2222-2222-222222222222', 'scout@example.com'),
@@ -780,7 +884,7 @@ end $$;
 delete from public.leagues where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 `;
 
-test('postgres applies both migrations without syntax errors and enforces R13', { timeout: 120_000 }, async (t) => {
+test('postgres applies the schema, rls, and execute hardening and enforces R13', { timeout: 120_000 }, async (t) => {
   const psqlBin = findBin('psql');
   const initdb = findBin('initdb');
   const pgCtl = findBin('pg_ctl');
@@ -822,7 +926,30 @@ test('postgres applies both migrations without syntax errors and enforces R13', 
     psql(psqlBin, dataDir, port, prelude);
     psql(psqlBin, dataDir, port, schemaSql());
     psql(psqlBin, dataDir, port, rlsSql());
+    psql(psqlBin, dataDir, port, hardenSql());
     psql(psqlBin, dataDir, port, LIVE_SQL);
+    psql(psqlBin, dataDir, port, `
+      create or replace function public.rls_auto_enable()
+      returns event_trigger
+      language plpgsql
+      security definer
+      set search_path = public
+      as $fn$
+      begin
+      end;
+      $fn$;
+    `);
+    psql(psqlBin, dataDir, port, hardenSql());
+    psql(psqlBin, dataDir, port, `
+      do $$
+      begin
+        if has_function_privilege('anon', 'public.rls_auto_enable()', 'execute')
+           or has_function_privilege('authenticated', 'public.rls_auto_enable()', 'execute')
+           or has_function_privilege('public', 'public.rls_auto_enable()', 'execute') then
+          raise exception 'rls_auto_enable execute was not revoked from anon, authenticated, and public';
+        end if;
+      end $$;
+    `);
   } finally {
     if (started) {
       execFileSync(pgCtl, ['-D', dataDir, '-w', '-m', 'immediate', 'stop'], { stdio: 'ignore' });
