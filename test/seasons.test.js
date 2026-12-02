@@ -6,6 +6,7 @@ const path = require('path');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-seasons-'));
 process.env.DATA_DIR = dir;
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const store = require('../lib/store');
 const { commentFor } = require('../lib/issue');
 
