@@ -1,0 +1,145 @@
+import { taggedTeamIds } from '../auth/grants.ts';
+import type {
+  AppRole,
+  AppStatus,
+  DossierSnapshot,
+  League,
+  RequestPatch,
+  StoredGrant,
+  TeamRecord,
+  UserIdentity,
+  UserRecord,
+} from '../types.ts';
+import { StoreError, type AppStore } from './types.ts';
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+/**
+ * Process-local store for tests and for `node src/server.ts` without Supabase.
+ * Returned records are clones, so a caller cannot mutate another view's payload.
+ */
+export class InMemoryStore implements AppStore {
+  private leagues: League[] = [];
+  private teams: TeamRecord[] = [];
+  private snapshots: DossierSnapshot[] = [];
+  private users = new Map<string, UserRecord>();
+
+  addLeague(league: League): void {
+    this.leagues = this.leagues.filter((item) => item.id !== league.id);
+    this.leagues.push(clone(league));
+  }
+
+  addTeam(team: TeamRecord): void {
+    this.teams = this.teams.filter((item) => item.id !== team.id);
+    this.teams.push(clone(team));
+  }
+
+  putSnapshot(snapshot: DossierSnapshot): void {
+    this.snapshots = this.snapshots.filter(
+      (item) => !(item.team_id === snapshot.team_id && item.period === snapshot.period),
+    );
+    this.snapshots.push(clone(snapshot));
+  }
+
+  upsertUser(user: UserRecord): void {
+    const next = clone(user);
+    next.tagged_team_ids = taggedTeamIds(next.grants);
+    this.users.set(next.id, next);
+  }
+
+  async listLeagues(): Promise<League[]> {
+    return clone(this.leagues).sort(byName);
+  }
+
+  async listTeams(leagueId: string): Promise<TeamRecord[]> {
+    return clone(this.teams.filter((team) => team.league_id === leagueId)).sort(byName);
+  }
+
+  async getTeam(teamId: string): Promise<TeamRecord | null> {
+    const team = this.teams.find((item) => item.id === teamId);
+    return team ? clone(team) : null;
+  }
+
+  async getSnapshot(teamId: string, period: string): Promise<DossierSnapshot | null> {
+    const snapshot = this.snapshots.find((item) => item.team_id === teamId && item.period === period);
+    return snapshot ? clone(snapshot) : null;
+  }
+
+  async getUser(userId: string): Promise<UserRecord | null> {
+    const user = this.users.get(userId);
+    return user ? clone(user) : null;
+  }
+
+  async listUsers(status?: AppStatus): Promise<UserRecord[]> {
+    const users = [...this.users.values()].filter((user) => !status || user.status === status);
+    users.sort((a, b) => a.id.localeCompare(b.id));
+    return clone(users);
+  }
+
+  async updateRequest(userId: string, patch: RequestPatch, identity?: UserIdentity): Promise<UserRecord> {
+    let user = this.users.get(userId);
+    if (!user) {
+      user = blankUser(userId, identity);
+      this.users.set(userId, user);
+    }
+    if (user.status !== 'pending') throw new StoreError('account is not pending', 'not_pending');
+    if (patch.requested_name !== undefined) user.requested_name = patch.requested_name;
+    if (patch.requested_league !== undefined) user.requested_league = patch.requested_league;
+    if (patch.requested_team !== undefined) user.requested_team = patch.requested_team;
+    return clone(user);
+  }
+
+  async approveUser(userId: string, grants?: StoredGrant[]): Promise<UserRecord> {
+    const user = this.requireUser(userId);
+    if (grants) applyGrants(user, grants);
+    user.status = 'approved';
+    user.membership_version += 1;
+    return clone(user);
+  }
+
+  async revokeUser(userId: string): Promise<UserRecord> {
+    const user = this.requireUser(userId);
+    user.status = 'revoked';
+    user.membership_version += 1;
+    return clone(user);
+  }
+
+  async setGrants(userId: string, grants: StoredGrant[]): Promise<UserRecord> {
+    const user = this.requireUser(userId);
+    applyGrants(user, grants);
+    user.membership_version += 1;
+    return clone(user);
+  }
+
+  private requireUser(userId: string): UserRecord {
+    const user = this.users.get(userId);
+    if (!user) throw new StoreError('user not found', 'not_found');
+    return user;
+  }
+}
+
+function applyGrants(user: UserRecord, grants: StoredGrant[]): void {
+  user.grants = clone(grants);
+  user.tagged_team_ids = taggedTeamIds(user.grants);
+}
+
+function blankUser(id: string, identity?: UserIdentity): UserRecord {
+  const role: AppRole = identity?.role ?? 'player';
+  return {
+    id,
+    status: 'pending',
+    role,
+    grants: [],
+    tagged_team_ids: [],
+    membership_version: identity?.membership_version ?? 1,
+    requested_name: null,
+    requested_league: null,
+    requested_team: null,
+  };
+}
+
+function byName<T extends { name: string; id: string }>(a: T, b: T): number {
+  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}

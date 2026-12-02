@@ -1,0 +1,398 @@
+import { Hono, type Context } from 'hono';
+import { isTagged, resolveTeamView } from './auth/access.ts';
+import { bearerToken } from './auth/bearer.ts';
+import { parseClaims } from './auth/claims.ts';
+import { InputError, parseStoredGrants } from './auth/grants.ts';
+import type { TokenVerifier } from './auth/jwt.ts';
+import { DOSSIER_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
+import { sanitizeDossier } from './dossier/sanitize.ts';
+import { resolveEnv, type ApiEnv } from './env.ts';
+import { createDepsFromEnv, type AppDeps } from './store/index.ts';
+import { StoreError, type AppStore } from './store/types.ts';
+import type { AccessClaims, AppStatus, RequestPatch, TeamRecord, UserRecord } from './types.ts';
+
+type AppEnv = {
+  Bindings: ApiEnv;
+  Variables: {
+    claims: AccessClaims;
+    store: AppStore;
+    verify: TokenVerifier;
+  };
+};
+
+const PERIOD = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const REQUEST_FIELDS = ['requested_name', 'requested_league', 'requested_team'] as const;
+const FORBIDDEN_REQUEST_FIELDS = [
+  'status',
+  'role',
+  'membership_version',
+  'app_status',
+  'app_role',
+  'mv',
+  'grants',
+  'tagged_team_ids',
+  'is_tagged',
+];
+const MAX_REQUEST_TEXT = 200;
+
+type AppContext = Context<AppEnv>;
+
+export function createApp(deps?: AppDeps): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+
+  app.use('*', async (c, next) => {
+    const resolved = deps ?? createDepsFromEnv(resolveEnv(c.env));
+    c.set('store', resolved.store);
+    c.set('verify', resolved.verify);
+    await next();
+  });
+
+  app.use('/api/*', async (c, next) => {
+    const token = bearerToken(c.req.header('authorization'));
+    if (!token) return jsonError(c, 401, 'unauthorized');
+    try {
+      const claims = parseClaims(await c.get('verify')(token));
+      c.set('claims', claims);
+    } catch (err) {
+      console.error('jwt rejected', err instanceof Error ? err.message : 'error');
+      return jsonError(c, 401, 'unauthorized');
+    }
+    await next();
+  });
+
+  app.get('/health', (c) => c.json({ ok: true, service: 'cricscout-api' }));
+
+  app.get('/api/me', async (c) => {
+    const claims = c.get('claims');
+    const body: Record<string, unknown> = {
+      id: claims.sub,
+      status: claims.app_status,
+      role: claims.app_role,
+      grants: claims.grants,
+      tagged_team_ids: claims.tagged_team_ids,
+      membership_version: claims.mv,
+    };
+    if (claims.app_status === 'pending') {
+      try {
+        const user = await c.get('store').getUser(claims.sub);
+        body.requested_name = user?.requested_name ?? null;
+        body.requested_league = user?.requested_league ?? null;
+        body.requested_team = user?.requested_team ?? null;
+      } catch (err) {
+        return storeFailure(c, err);
+      }
+    }
+    return c.json(body);
+  });
+
+  app.patch('/api/me/request', async (c) => {
+    const claims = c.get('claims');
+    if (claims.app_status === 'revoked') return jsonError(c, 403, 'account_revoked');
+    if (claims.app_status !== 'pending') return jsonError(c, 403, 'not_pending');
+
+    const body = await readObject(c);
+    if (body instanceof Response) return body;
+    const forbidden = FORBIDDEN_REQUEST_FIELDS.filter((field) => Object.hasOwn(body, field));
+    if (forbidden.length > 0) return jsonError(c, 400, 'forbidden_field', { fields: forbidden });
+
+    let patch: RequestPatch;
+    try {
+      patch = readRequestPatch(body);
+    } catch (err) {
+      if (err instanceof InputError) return jsonError(c, 400, err.code, err.fields.length ? { fields: err.fields } : undefined);
+      throw err;
+    }
+
+    try {
+      const user = await c.get('store').updateRequest(claims.sub, patch, {
+        role: claims.app_role,
+        membership_version: claims.mv,
+      });
+      return c.json({
+        id: claims.sub,
+        status: claims.app_status,
+        role: claims.app_role,
+        grants: claims.grants,
+        tagged_team_ids: claims.tagged_team_ids,
+        membership_version: user.membership_version,
+        requested_name: user.requested_name,
+        requested_league: user.requested_league,
+        requested_team: user.requested_team,
+      });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.get('/api/leagues', async (c) => {
+    const claims = approved(c);
+    if (claims instanceof Response) return claims;
+    try {
+      const store = c.get('store');
+      const leagues = await store.listLeagues();
+      if (claims.app_role === 'admin') return c.json({ leagues });
+      const visible = [];
+      for (const league of leagues) {
+        const teams = await store.listTeams(league.id);
+        if (canAccessLeague(claims, league.id, teams)) visible.push(league);
+      }
+      return c.json({ leagues: visible });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.get('/api/leagues/:leagueId/teams', async (c) => {
+    const claims = approved(c);
+    if (claims instanceof Response) return claims;
+    const leagueId = c.req.param('leagueId');
+    try {
+      const store = c.get('store');
+      const leagues = await store.listLeagues();
+      const league = leagues.find((item) => item.id === leagueId);
+      if (!league) return jsonError(c, 404, 'not_found');
+      const teams = await store.listTeams(leagueId);
+      if (claims.app_role !== 'admin' && !canAccessLeague(claims, leagueId, teams)) {
+        return jsonError(c, 403, 'forbidden');
+      }
+      const annotated = teams
+        .map((team) => annotateTeam(claims, team))
+        .filter((team): team is AnnotatedTeam => team !== null);
+      return c.json({ league_id: leagueId, teams: annotated });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/dossier', async (c) => {
+    const claims = c.get('claims');
+    const blocked = accountBlock(claims);
+    if (blocked) return jsonError(c, 403, blocked);
+    if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
+
+    const period = c.req.query('period');
+    const selected = period == null || period === '' ? 'last5' : period;
+    if (!PERIOD.test(selected)) return jsonError(c, 400, 'invalid_period');
+
+    try {
+      const team = await c.get('store').getTeam(c.req.param('teamId'));
+      if (!team) return jsonError(c, 404, 'not_found');
+      const view = resolveTeamView(claims, team.id, team.league_id, c.req.query('view'));
+      if (!view) return jsonError(c, 403, 'forbidden');
+
+      const snapshot = await c.get('store').getSnapshot(team.id, selected);
+      if (!snapshot) return jsonError(c, 404, 'not_found');
+
+      const key = dossierCacheKey(snapshot.version, team.id, selected, view);
+      const etag = quotedEtag(key);
+      c.header('Cache-Control', DOSSIER_CACHE_CONTROL);
+      c.header('Vary', DOSSIER_VARY);
+      c.header('ETag', etag);
+      if (ifNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
+
+      return c.json({
+        team_id: team.id,
+        league_id: team.league_id,
+        period: selected,
+        view,
+        version: snapshot.version,
+        ...sanitizeDossier(snapshot.payload, view),
+      });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.get('/api/admin/users', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const status = c.req.query('status');
+    if (status !== undefined && status !== 'pending' && status !== 'approved' && status !== 'revoked') {
+      return jsonError(c, 400, 'invalid_status');
+    }
+    try {
+      const users = await c.get('store').listUsers(status as AppStatus | undefined);
+      return c.json({ users: users.map(publicUser) });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.post('/api/admin/users/:userId/approve', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const body = await readObject(c);
+    if (body instanceof Response) return body;
+    const unknown = Object.keys(body).filter((key) => key !== 'grants');
+    if (unknown.length > 0) return jsonError(c, 400, 'forbidden_field', { fields: unknown });
+    let grants: ReturnType<typeof parseStoredGrants> | undefined;
+    if (Object.hasOwn(body, 'grants')) {
+      try {
+        grants = parseStoredGrants(body.grants);
+      } catch (err) {
+        if (err instanceof InputError) return jsonError(c, 400, err.code);
+        throw err;
+      }
+    }
+    try {
+      const user = await c.get('store').approveUser(c.req.param('userId'), grants);
+      return c.json({ user: publicUser(user) });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.post('/api/admin/users/:userId/revoke', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    try {
+      const user = await c.get('store').revokeUser(c.req.param('userId'));
+      return c.json({ user: publicUser(user) });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.put('/api/admin/users/:userId/grants', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const body = await readObject(c);
+    if (body instanceof Response) return body;
+    if (!Object.hasOwn(body, 'grants')) return jsonError(c, 400, 'invalid_grants');
+    const unknown = Object.keys(body).filter((key) => key !== 'grants');
+    if (unknown.length > 0) return jsonError(c, 400, 'forbidden_field', { fields: unknown });
+    let grants: ReturnType<typeof parseStoredGrants>;
+    try {
+      grants = parseStoredGrants(body.grants);
+    } catch (err) {
+      if (err instanceof InputError) return jsonError(c, 400, err.code);
+      throw err;
+    }
+    try {
+      const user = await c.get('store').setGrants(c.req.param('userId'), grants);
+      return c.json({ user: publicUser(user) });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.notFound((c) => jsonError(c, 404, 'not_found'));
+  app.onError((err, c) => {
+    console.error(err);
+    return jsonError(c, 500, 'internal_error');
+  });
+
+  return app;
+}
+
+/** Default app. Workers and Supabase Edge mount this module's default export. */
+export const app = createApp();
+
+interface AnnotatedTeam {
+  id: string;
+  name: string;
+  league_id: string;
+  view: 'self' | 'opponent';
+  is_tagged: boolean;
+}
+
+function approved(c: AppContext): AccessClaims | Response {
+  const claims = c.get('claims');
+  const blocked = accountBlock(claims);
+  if (blocked) return jsonError(c, 403, blocked);
+  if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
+  return claims;
+}
+
+function admin(c: AppContext): AccessClaims | Response {
+  const claims = approved(c);
+  if (claims instanceof Response) return claims;
+  if (claims.app_role !== 'admin') return jsonError(c, 403, 'forbidden');
+  return claims;
+}
+
+function accountBlock(claims: AccessClaims): 'account_pending' | 'account_revoked' | null {
+  if (claims.app_status === 'pending') return 'account_pending';
+  if (claims.app_status === 'revoked') return 'account_revoked';
+  return null;
+}
+
+function canAccessLeague(claims: AccessClaims, leagueId: string, teams: TeamRecord[]): boolean {
+  if (claims.app_role === 'admin' && claims.app_status === 'approved') return true;
+  if (claims.grants.some((grant) => grant.scope === 'league' && grant.league === leagueId)) return true;
+  if (claims.grants.some((grant) => teams.some((team) => team.id === grant.team))) return true;
+  if (claims.tagged_team_ids.some((id) => teams.some((team) => team.id === id))) return true;
+  return false;
+}
+
+function annotateTeam(claims: AccessClaims, team: TeamRecord): AnnotatedTeam | null {
+  const view = resolveTeamView(claims, team.id, team.league_id, null);
+  if (!view) return null;
+  return {
+    id: team.id,
+    name: team.name,
+    league_id: team.league_id,
+    view,
+    is_tagged: isTagged(claims, team.id),
+  };
+}
+
+function publicUser(user: UserRecord) {
+  return {
+    id: user.id,
+    status: user.status,
+    role: user.role,
+    grants: user.grants,
+    tagged_team_ids: user.tagged_team_ids,
+    membership_version: user.membership_version,
+    requested_name: user.requested_name,
+    requested_league: user.requested_league,
+    requested_team: user.requested_team,
+  };
+}
+
+function readRequestPatch(body: Record<string, unknown>): RequestPatch {
+  const present = REQUEST_FIELDS.filter((field) => Object.hasOwn(body, field));
+  if (present.length === 0) throw new InputError('empty_request');
+  const patch: RequestPatch = {};
+  for (const field of present) {
+    patch[field] = readRequestText(body[field], field);
+  }
+  return patch;
+}
+
+function readRequestText(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new InputError('invalid_field', [field]);
+  const trimmed = value.trim();
+  if (trimmed.length > MAX_REQUEST_TEXT) throw new InputError('invalid_field', [field]);
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+async function readObject(c: AppContext): Promise<Record<string, unknown> | Response> {
+  let text: string;
+  try {
+    text = await c.req.text();
+  } catch {
+    return jsonError(c, 400, 'invalid_json');
+  }
+  if (text.trim() === '') return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return jsonError(c, 400, 'invalid_body');
+    return value as Record<string, unknown>;
+  } catch {
+    return jsonError(c, 400, 'invalid_json');
+  }
+}
+
+function storeFailure(c: AppContext, err: unknown): Response {
+  if (err instanceof StoreError && err.code === 'not_found') return jsonError(c, 404, 'not_found');
+  if (err instanceof StoreError && err.code === 'not_pending') return jsonError(c, 403, 'not_pending');
+  console.error(err);
+  return jsonError(c, 500, 'store_error');
+}
+
+function jsonError(c: AppContext, status: 400 | 401 | 403 | 404 | 500, code: string, extra?: Record<string, unknown>): Response {
+  return c.json({ error: code, ...extra }, status);
+}
