@@ -42,9 +42,9 @@ export interface StandingRow {
   manager_name: string
   rank: number
   last_rank: number | null
-  gw_points: number
-  total_points: number
-  gap_to_first: number
+  gw_points: number | null
+  total_points: number | null
+  gap_to_first: number | null
   cushion_over_second: number
   is_my_team: boolean
   captain_name: string | null
@@ -120,6 +120,7 @@ export interface ScoutReport {
     current_gw: number | null
     next_gw: number | null
     manager_count: number
+    league_size: number | null
     my_team_id: number | null
   }
   standings: StandingRow[]

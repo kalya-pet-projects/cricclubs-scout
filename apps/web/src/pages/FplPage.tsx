@@ -9,6 +9,7 @@ import {
   defaultLeagueId,
   defaultRivalId,
   fplErrorMessage,
+  formatRank,
   initialLeagueId,
   leagueLabel,
   parsePositiveInt,
@@ -186,6 +187,7 @@ export function FplPage({
       leagues={leagues}
       leagueId={activeLeague}
       standings={report?.standings ?? []}
+      leagueSize={report?.league.league_size ?? null}
       mine={mine}
       rivalId={selectedRival}
       onLeague={chooseLeague}
@@ -236,6 +238,7 @@ export function FplPage({
           report={report}
           tab={tab}
           refreshing={reportLoading}
+          signedIn={signedIn}
           onTab={setTab}
           onScoutRival={chooseRival}
         />
@@ -248,6 +251,7 @@ function FplPicks({
   leagues,
   leagueId,
   standings,
+  leagueSize,
   mine,
   rivalId,
   panel,
@@ -258,6 +262,7 @@ function FplPicks({
   leagues: readonly FplDiscoveredLeague[]
   leagueId: number | null
   standings: readonly StandingRow[]
+  leagueSize: number | null
   mine: StandingRow | undefined
   rivalId: number | null
   panel: 'add' | 'settings' | null
@@ -287,7 +292,7 @@ function FplPicks({
           <span className="my-pill">My Team</span>
         </div>
         <div className="fpl-myline">
-          <span>{mine ? `${mine.team_name} · #${mine.rank} ${mine.manager_name}` : 'Not in this mini-league'}</span>
+          <span>{mine ? `${mine.team_name} · ${formatRank(mine.rank, leagueSize)} ${mine.manager_name}` : 'Not in this mini-league'}</span>
         </div>
         <select
           id="fpl-rival"

@@ -264,9 +264,9 @@ test('transfer plan changes with the gap and the chips that are left', () => {
 test('private classic leagues are discovered and pinned ids outside that list are kept', () => {
   const leagues = discoveredLeagues(
     [
-      { id: 314, name: 'Overall', leagueType: 's', entryRank: 10, entryLastRank: 11 },
-      { id: 590560, name: 'Office', leagueType: 'x', entryRank: 2, entryLastRank: 4 },
-      { id: 111, name: 'Friends', leagueType: 'x', entryRank: 6, entryLastRank: 6 },
+      { id: 314, name: 'Overall', leagueType: 's', entryRank: 10, entryLastRank: 11, rankCount: null, startEvent: 1 },
+      { id: 590560, name: 'Office', leagueType: 'x', entryRank: 2, entryLastRank: 4, rankCount: null, startEvent: 1 },
+      { id: 111, name: 'Friends', leagueType: 'x', entryRank: 6, entryLastRank: 6, rankCount: null, startEvent: 1 },
     ],
     [590560, 222],
   );
@@ -556,6 +556,7 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
     current_gw: 15,
     next_gw: 16,
     manager_count: 3,
+    league_size: 3,
     my_team_id: 2,
   });
   const bob = body.standings.find((row) => row.entry_id === 2);
@@ -624,6 +625,187 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
 
   const badToken = await app.request('/api/fpl/leagues/7/scout', { headers: auth('nope') });
   assert.equal(badToken.status, 401);
+});
+
+function largeLeagueRoutes(entry: unknown, hasNext = true) {
+  return {
+    '/api/leagues-classic/77/standings/': {
+      league: { id: 77, name: 'Ipswich Town' },
+      standings: {
+        has_next: hasNext,
+        results: [
+          { entry: 1, entry_name: 'Leader', player_name: 'Ada', rank: 1, last_rank: 1, event_total: 80, total: 2000 },
+          { entry: 2, entry_name: 'Second', player_name: 'Bea', rank: 2, last_rank: 3, event_total: 70, total: 1900 },
+        ],
+      },
+    },
+    '/api/bootstrap-static/': {
+      teams: [{ id: 1, short_name: 'IPS' }],
+      elements: [{ id: 101, web_name: 'Salah', team: 1, element_type: 3, form: '1.0', now_cost: 100 }],
+      events: [
+        { id: 13, is_current: true, is_next: false, finished: false },
+        { id: 14, is_current: false, is_next: true, finished: false },
+      ],
+    },
+    '/api/fixtures/': [],
+    '/api/entry/9001/': entry,
+  };
+}
+
+type ScriptedLeague = {
+  id: number;
+  name: string;
+  league_type: string;
+  entry_rank: number;
+  entry_last_rank: number;
+  rank_count?: number;
+  start_event?: number;
+};
+
+function classicMembership(partial: Partial<ScriptedLeague> = {}): {
+  id: number;
+  name: string;
+  player_first_name: string;
+  player_last_name: string;
+  summary_overall_points: number;
+  summary_overall_rank: number;
+  current_event: number;
+  leagues: { classic: ScriptedLeague[]; h2h: ScriptedLeague[] };
+} {
+  return {
+    id: 9001,
+    name: 'Deep XI',
+    player_first_name: 'Kunal',
+    player_last_name: 'Ugale',
+    summary_overall_points: 800,
+    summary_overall_rank: 500000,
+    current_event: 13,
+    leagues: {
+      classic: [
+        {
+          id: 77,
+          name: 'Ipswich Town',
+          league_type: 'x',
+          entry_rank: 4120,
+          entry_last_rank: 4300,
+          rank_count: 12450,
+          start_event: 1,
+          ...partial,
+        },
+      ],
+      h2h: [],
+    },
+  };
+}
+
+async function scoutLargeLeague(entry: unknown, hasNext = true) {
+  const fpl = new ScriptedFpl(largeLeagueRoutes(entry, hasNext));
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: 9001,
+    team_name: 'Deep XI',
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [77],
+  });
+  const res = await app.request('/api/fpl/leagues/77/scout', { headers: auth('kunal') });
+  assert.equal(res.status, 200);
+  const body = await res.json() as {
+    league: { league_size: number | null; manager_count: number; my_team_id: number };
+    standings: Array<{
+      entry_id: number;
+      rank: number;
+      last_rank: number | null;
+      total_points: number | null;
+      gap_to_first: number | null;
+      is_my_team: boolean;
+    }>;
+    transfer_and_chip_plan: { recommendations: string[] };
+  };
+  return { body, calls: fpl.calls };
+}
+
+test('scout ranks a manager below the fetched slice from entry.leagues.classic', async () => {
+  const { body, calls } = await scoutLargeLeague(classicMembership());
+  const mine = body.standings.find((row) => row.is_my_team);
+  assert.equal(mine?.entry_id, 9001);
+  assert.equal(mine?.rank, 4120);
+  assert.equal(mine?.last_rank, 4300);
+  assert.equal(mine?.total_points, 800);
+  assert.equal(mine?.gap_to_first, 1200);
+  assert.equal(body.league.league_size, 12450);
+  assert.equal(body.league.my_team_id, 9001);
+  assert.ok(calls.includes('/api/entry/9001/'));
+  assert.equal(
+    body.transfer_and_chip_plan.recommendations.some((line) => /not in this mini-league/i.test(line)),
+    false,
+  );
+
+  const midSeason = await scoutLargeLeague(classicMembership({ start_event: 8, rank_count: 500000 }));
+  const ranked = midSeason.body.standings.find((row) => row.is_my_team);
+  assert.equal(ranked?.rank, 4120);
+  assert.equal(ranked?.gap_to_first, null);
+  assert.equal(ranked?.total_points, null);
+  assert.equal(midSeason.body.league.league_size, 500000);
+  assert.equal(
+    midSeason.body.transfer_and_chip_plan.recommendations.some((line) => /not in this mini-league/i.test(line)),
+    false,
+  );
+});
+
+test('scout ranks a head-to-head member who is outside the classic standings slice', async () => {
+  const entry = classicMembership();
+  entry.leagues.classic = [
+    { id: 314, name: 'Overall', league_type: 's', entry_rank: 500000, entry_last_rank: 490000, rank_count: 11000000, start_event: 1 },
+  ];
+  entry.leagues.h2h = [
+    { id: 77, name: 'Ipswich H2H', league_type: 'x', entry_rank: 500000, entry_last_rank: 480000, rank_count: 250000, start_event: 1 },
+  ];
+  const { body } = await scoutLargeLeague(entry);
+  const mine = body.standings.find((row) => row.is_my_team);
+  assert.equal(mine?.rank, 500000);
+  assert.equal(mine?.last_rank, 480000);
+  assert.equal(mine?.gap_to_first, 1200);
+  assert.equal(body.league.league_size, 250000);
+  assert.equal(
+    body.transfer_and_chip_plan.recommendations.some((line) => /not in this mini-league/i.test(line)),
+    false,
+  );
+});
+
+test('scout reports not in league only when the manager is absent from standings and entry leagues', async () => {
+  const entry = classicMembership();
+  entry.leagues.classic = [
+    { id: 88, name: 'Other League', league_type: 'x', entry_rank: 4, entry_last_rank: 4, rank_count: 30, start_event: 1 },
+  ];
+  entry.leagues.h2h = [
+    { id: 89, name: 'Other H2H', league_type: 'x', entry_rank: 2, entry_last_rank: 2, rank_count: 8, start_event: 1 },
+  ];
+  const { body } = await scoutLargeLeague(entry);
+  assert.equal(body.standings.some((row) => row.is_my_team), false);
+  assert.equal(body.league.league_size, null);
+  assert.match(
+    body.transfer_and_chip_plan.recommendations.join('\n'),
+    /not in this mini-league/i,
+  );
+});
+
+test('league size uses a finished standings list and omits a truncated slice without rank_count', async () => {
+  const counted = classicMembership({ rank_count: 999, entry_rank: 2 });
+  const preferred = await scoutLargeLeague(counted, false);
+  assert.equal(preferred.body.standings.find((row) => row.entry_id === 9001)?.rank, 2);
+  assert.equal(preferred.body.league.league_size, 999);
+
+  const entry = classicMembership();
+  entry.leagues.classic = [
+    { id: 77, name: 'Ipswich Town', league_type: 'x', entry_rank: 2, entry_last_rank: 3, start_event: 1 },
+  ];
+  const truncated = await scoutLargeLeague(entry, true);
+  assert.equal(truncated.body.standings.find((row) => row.entry_id === 9001)?.rank, 2);
+  assert.equal(truncated.body.league.league_size, null);
+
+  const complete = await scoutLargeLeague(entry, false);
+  assert.equal(complete.body.league.league_size, 2);
 });
 
 test('scout includes a saved team that is outside the first standings page', async () => {

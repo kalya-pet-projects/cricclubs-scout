@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
@@ -17,6 +20,7 @@ import { createApi } from '../api/client'
 import { demoMe } from '../api/mock'
 import { FplPage } from '../pages/FplPage'
 import { ScoutingPage } from '../pages/ScoutingPage'
+import { formatLeagueSize, formatRank } from '../lib/fpl'
 
 const LINKED: FplProfileResponse = {
   linked: true,
@@ -121,6 +125,7 @@ function reportFor(leagueId: number, rival: StandingRow, gap: number, reasoning:
       current_gw: 14,
       next_gw: 15,
       manager_count: standings.length,
+      league_size: 15,
       my_team_id: 6981430,
     },
     standings,
@@ -405,7 +410,9 @@ describe('FPL guest preview', () => {
     await user.type(screen.getByLabelText('Team ID'), '6981430')
     await user.click(screen.getByRole('button', { name: 'Preview mini-league' }))
 
-    expect(await screen.findByText('14 / 15')).toBeInTheDocument()
+    expect(await screen.findByText('GW 14')).toBeInTheDocument()
+    expect(screen.getByText('Current GW')).toBeInTheDocument()
+    expect(screen.queryByText('14 / 15')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Mini-league')).toHaveValue('590560')
     expect(api.getScout).toHaveBeenCalledWith(590560, { myTeamId: 6981430 })
     expect(api.putProfile).not.toHaveBeenCalled()
@@ -418,12 +425,32 @@ describe('FPL scouting tabs', () => {
     const api = linkedApi((leagueId, query) => (query?.rivalTeamId === 303 ? betaReport(leagueId) : alphaReport(leagueId)))
     renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
 
-    expect(await screen.findByText('14 / 15')).toBeInTheDocument()
-    expect(screen.getByText('Current / next GW')).toBeInTheDocument()
-    expect(screen.getByText('My rank')).toBeInTheDocument()
-    expect(screen.getByText('#2')).toBeInTheDocument()
+    expect(await screen.findByText('GW 14')).toBeInTheDocument()
+    expect(screen.getByText('Current GW')).toBeInTheDocument()
+    expect(screen.queryByText('Current / next GW')).not.toBeInTheDocument()
+    expect(screen.queryByText('14 / 15')).not.toBeInTheDocument()
+    expect(screen.queryByText(/next GW/i)).not.toBeInTheDocument()
+    expect(screen.getByText('My Rank')).toBeInTheDocument()
+    expect(screen.getByText('#2 (15)')).toBeInTheDocument()
     expect(screen.getAllByText('Gap to #1').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Chips remaining').length).toBeGreaterThan(0)
+    expect(screen.getByText('Chips Remaining')).toBeInTheDocument()
+    const slots = document.querySelector('.chip-slots')
+    expect(slots).not.toBeNull()
+    expect(slots?.querySelectorAll('.chip-slot')).toHaveLength(4)
+    expect(slots).toHaveTextContent('Wildcard')
+    expect(slots).toHaveTextContent('Free Hit')
+    expect(slots).toHaveTextContent('Bench Boost')
+    expect(slots).toHaveTextContent('Triple Captain')
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent?.replace('🔒', '').trim())).toEqual([
+      'Overview',
+      'Standings',
+      'EO & Differentials',
+      'Rival Scout',
+      'Transfer & Chip Plan',
+    ])
+    expect(screen.queryByRole('table', { name: 'Mini-league standings' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Standings' }))
+    expect(screen.getByRole('table', { name: 'Mini-league standings' })).toBeInTheDocument()
     expect(screen.getByLabelText('Up 2')).toBeInTheDocument()
     expect(screen.getByLabelText('Down 1')).toBeInTheDocument()
     expect(screen.getAllByText('Wildcard').length).toBeGreaterThan(0)
@@ -479,5 +506,99 @@ describe('FPL scouting tabs', () => {
     expect(plan).toHaveTextContent('Captain a sword from your differentials (Palmer).')
     expect(plan).toHaveTextContent('Triple Captain is still available')
     expect(plan).toHaveTextContent('wildcard, 3xc')
+  })
+
+  it('formats a large rank with the league size and keeps four chip slots in one card', async () => {
+    const api = linkedApi(() => {
+      const report = alphaReport()
+      report.league.current_gw = 13
+      report.league.league_size = 12_450
+      const row = report.standings.find(item => item.is_my_team)
+      if (row) {
+        row.rank = 4120
+        row.gap_to_first = 482
+      }
+      return report
+    })
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+
+    const summary = await screen.findByRole('region', { name: 'Mini-league summary' })
+    expect(summary).toHaveClass('fpl-summary')
+    expect(within(summary).getByText('Current GW')).toBeInTheDocument()
+    expect(within(summary).getByText('GW 13')).toBeInTheDocument()
+    expect(within(summary).getByText('My Rank')).toBeInTheDocument()
+    expect(within(summary).getByText('#4,120 (12,450)')).toBeInTheDocument()
+    expect(within(summary).getByText('Gap to #1')).toBeInTheDocument()
+    expect(within(summary).getByText('482')).toBeInTheDocument()
+    expect(within(summary).getByText('Chips Remaining')).toBeInTheDocument()
+    expect(summary.querySelectorAll('.chip-slot')).toHaveLength(4)
+    expect(summary.querySelector('.fpl-metrics')?.children).toHaveLength(3)
+    expect(summary.querySelector('.chips-remaining')).not.toBeNull()
+    expect(summary.querySelectorAll('.tile')).toHaveLength(0)
+  })
+})
+
+describe('rank formatting', () => {
+  it('shows rank and league size, and compacts huge leagues', () => {
+    expect(formatRank(3, 15)).toBe('#3 (15)')
+    expect(formatRank(4120, 12450)).toBe('#4,120 (12,450)')
+    expect(formatRank(4120, null)).toBe('#4,120')
+    expect(formatRank(null, 15)).toBe('—')
+    expect(formatRank(3658645, 11200000)).toBe('#3,658,645 (11.2M)')
+    expect(formatRank(3658, 250000)).toBe('#3,658 (250K)')
+    expect(formatRank(100, 100000)).toBe('#100 (100K)')
+    expect(formatRank(8, 1000000)).toBe('#8 (1M)')
+    expect(formatLeagueSize(1500000)).toBe('1.5M')
+    expect(formatLeagueSize(11000000)).toBe('11M')
+  })
+})
+
+describe('FPL summary layout', () => {
+  it('keeps the grouped summary and chip slots from widening the page', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles.css'), 'utf8')
+    expect(css).toMatch(/\.fpl-summary\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.fpl-metrics\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.fpl-metric\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.chips-remaining\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.chip-slots\{[^}]*minmax\(0,1fr\)/)
+    expect(css).toMatch(/\.chip-slots\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
+    expect(css).toMatch(/\.chip-slots\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/)
+    expect(css).toMatch(/\.fpl-metric \.v\{[^}]*clamp\(/)
+    expect(css).toMatch(/\.page-tabs\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.fpl-main\{[^}]*min-width:0[^}]*max-width:100%/)
+  })
+})
+
+describe('FPL guest tabs', () => {
+  it('leaves Overview and Standings open and locks the other sections', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi(leagueId => alphaReport(leagueId))
+    api.getProfile = vi.fn()
+    renderAt('/fpl', <FplPage me={null} api={api} />)
+
+    await user.type(screen.getByLabelText('Mini-league ID'), '590560')
+    await user.click(screen.getByRole('button', { name: 'Preview mini-league' }))
+
+    expect(await screen.findByText('GW 14')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Overview' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Standings' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'EO & Differentials' })).toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Rival Scout' })).toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Transfer & Chip Plan' })).toHaveClass('locked')
+
+    await user.click(screen.getByRole('tab', { name: 'Standings' }))
+    expect(screen.getByRole('table', { name: 'Mini-league standings' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'EO & Differentials' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'EO & Differentials' }))
+    const locked = screen.getByRole('heading', { name: 'EO & Differentials' }).closest('section')
+    expect(locked).toHaveTextContent('Sign in to unlock')
+    expect(within(locked as HTMLElement).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin')
+    expect(screen.queryByText('Captain counts as 2× effective ownership. Triple Captain counts as 3×.')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Rival Scout' }))
+    expect(screen.getByRole('heading', { name: 'Rival Scout' }).closest('section')).toHaveTextContent('Sign in to unlock')
+    await user.click(screen.getByRole('tab', { name: 'Transfer & Chip Plan' }))
+    expect(screen.getByRole('heading', { name: 'Transfer & Chip Plan' }).closest('section')).toHaveTextContent('Sign in to unlock')
   })
 })
