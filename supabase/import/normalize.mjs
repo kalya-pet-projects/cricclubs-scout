@@ -28,13 +28,13 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DDCL_CODE, buildScorecardUrl, clubIdFromCard, displayMatchIdFromCard } from './scorecard-url.mjs';
 
 const require = createRequire(import.meta.url);
 const { ddclFinalCup } = require('../../lib/standings.js');
 
 const NAMESPACE = '8f1b6a2e-3c44-4b1a-9e2d-0a7c5e91b4d2';
 const SEASON_SLOTS = ['current', 'last', 'prev2'];
-const DDCL_CODE = 'DublinandDanvilleCricketLeague';
 const MEDIA = 'https://media.cricclubs.com';
 const CRICCLUBS_HOST = /^(media|static)\.cricclubs\.com$/i;
 
@@ -498,6 +498,8 @@ function getMatch(league, season, ccMatchId) {
       ground: null,
       result: null,
       source_url: null,
+      display_match_id: null,
+      scorecard_club_id: null,
       abandoned: false,
       abandonedType: null,
       teamFileForfeit: false,
@@ -633,9 +635,7 @@ function applyScorecard(league, card) {
   if (header.result) match.result = header.result;
   match.abandoned = !!(header.isAbandoned || data.isAbandoned);
   match.abandonedType = header.abandonedType || data.abandoneType || null;
-  if (!match.source_url) {
-    match.source_url = `https://cricclubs.com/${league.raw.code}/results/${header.matchId}`;
-  }
+  assignScorecardUrl(league, match, card);
   const toss = String(header.tossDetails || '');
   const tossMatch = toss.match(/^(.+) won the toss and elected to (bat|bowl)/i);
   if (tossMatch) {
@@ -729,6 +729,27 @@ function applyScorecard(league, card) {
       match.bowlLines.push(line);
     });
   });
+}
+
+function usesHashedResultsUrl(url) {
+  return /\/results\/[^/?#]+$/.test(String(url || ''));
+}
+
+function assignScorecardUrl(league, match, card) {
+  const display = displayMatchIdFromCard(card);
+  if (display) match.display_match_id = display;
+  const club = clubIdFromCard(card, league.raw);
+  if (club) match.scorecard_club_id = club;
+  const built = buildScorecardUrl({
+    leagueCode: league.raw.code,
+    ccMatchId: match.cc_match_id,
+    displayMatchId: match.display_match_id,
+    clubId: match.scorecard_club_id
+  });
+  if (!built) return;
+  // Results files already stored the broken /results/<hash> link. Replace that
+  // when the scorecard knows a numeric match id. Leave viewScorecard.do alone.
+  if (!match.source_url || usesHashedResultsUrl(match.source_url)) match.source_url = built;
 }
 
 function loadTeamFiles(league) {
@@ -1125,6 +1146,8 @@ function buildPerspectives(league, matches) {
       bucket.matches.push({
         match_id: match.id,
         cc_match_id: match.cc_match_id,
+        display_match_id: match.display_match_id || null,
+        scorecard_club_id: match.scorecard_club_id || null,
         season_id: match.season.id,
         season_name: match.season.name,
         season_slot: match.season.slot,
