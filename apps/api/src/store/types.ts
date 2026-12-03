@@ -2,6 +2,7 @@ import type {
   AppStatus,
   DossierSnapshot,
   League,
+  NewLeague,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -11,9 +12,9 @@ import type {
 } from '../types.ts';
 
 export class StoreError extends Error {
-  readonly code: 'not_found' | 'not_pending' | 'store_error';
+  readonly code: 'not_found' | 'not_pending' | 'league_exists' | 'store_error';
 
-  constructor(message: string, code: 'not_found' | 'not_pending' | 'store_error' = 'store_error') {
+  constructor(message: string, code: 'not_found' | 'not_pending' | 'league_exists' | 'store_error' = 'store_error') {
     super(message);
     this.name = 'StoreError';
     this.code = code;
@@ -43,6 +44,7 @@ export interface AdminStore {
   approveUser(userId: string, grants?: StoredGrant[], grantedBy?: string): Promise<UserRecord>;
   revokeUser(userId: string): Promise<UserRecord>;
   setGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<UserRecord>;
+  createLeague(input: NewLeague): Promise<League>;
 }
 
 export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore {}

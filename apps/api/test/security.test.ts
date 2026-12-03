@@ -180,6 +180,7 @@ test('pending and revoked users are blocked from scouting, leagues, and admin', 
     ['POST', '/api/admin/users/pending-user/approve'],
     ['POST', '/api/admin/users/pending-user/revoke'],
     ['PUT', '/api/admin/users/pending-user/grants'],
+    ['POST', '/api/admin/leagues'],
   ];
 
   for (const [method, path] of paths) {
@@ -300,6 +301,7 @@ test('a non-admin is forbidden from every admin route', async () => {
     ['POST', '/api/admin/users/player-1/approve', JSON.stringify({ grants: [{ league: 'srca', team: 'dabangg', scope: 'team', is_tagged: true }] })],
     ['POST', '/api/admin/users/player-1/revoke', '{}'],
     ['PUT', '/api/admin/users/player-1/grants', JSON.stringify({ grants: [] })],
+    ['POST', '/api/admin/leagues', JSON.stringify({ name: 'DDCL', cc_code: 'DDCL', cc_league_id: '1' })],
   ];
   for (const [method, path, body] of paths) {
     const res = await app.request(path, {

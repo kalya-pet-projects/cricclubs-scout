@@ -42,7 +42,24 @@ export interface League {
   id: string
   name: string
   code: string
+  cc_code?: string
+  cc_league_id?: string | null
   seasons: PeriodOption[]
+}
+
+/** Canonical body for `POST /api/admin/leagues`. The club field may be an id or a CricClubs URL. */
+export interface CreateLeagueBody {
+  name: string
+  cc_code: string
+  cc_league_id: string
+}
+
+export interface CreatedLeague {
+  id: string
+  name: string
+  code: string
+  cc_code: string
+  cc_league_id: string
 }
 
 export interface TeamSummary {
@@ -238,4 +255,5 @@ export interface Api {
   adminApprove(userId: string, body: ApproveBody): Promise<AdminUser>
   adminGrants(userId: string, body: { grants: GrantInput[] }): Promise<AdminUser>
   adminRevoke(userId: string): Promise<AdminUser>
+  adminCreateLeague(body: CreateLeagueBody): Promise<CreatedLeague>
 }

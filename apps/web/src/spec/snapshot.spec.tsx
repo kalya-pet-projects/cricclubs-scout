@@ -133,6 +133,9 @@ describe('snapshot dossier contract', () => {
       async adminApprove() { return me },
       async adminGrants() { return me },
       async adminRevoke() { return me },
+      async adminCreateLeague() {
+        return { id: 'lg-ddcl', name: 'DDCL', code: 'DDCL', cc_code: 'DDCL', cc_league_id: '1' }
+      },
     }
     render(
       <MemoryRouter>

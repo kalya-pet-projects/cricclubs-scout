@@ -75,4 +75,5 @@ export const api: Api = {
   adminApprove: (userId, body) => activeApi().adminApprove(userId, body),
   adminGrants: (userId, body) => activeApi().adminGrants(userId, body),
   adminRevoke: userId => activeApi().adminRevoke(userId),
+  adminCreateLeague: body => activeApi().adminCreateLeague(body),
 }

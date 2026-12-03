@@ -1,9 +1,11 @@
 import { taggedTeamIds } from '../auth/grants.ts';
+import { conflictsWithLeague } from '../leagues/input.ts';
 import type {
   AppRole,
   AppStatus,
   DossierSnapshot,
   League,
+  NewLeague,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -53,6 +55,21 @@ export class InMemoryStore implements AppStore {
 
   async listLeagues(): Promise<League[]> {
     return clone(this.leagues).sort(byName);
+  }
+
+  async createLeague(input: NewLeague): Promise<League> {
+    if (this.leagues.some((league) => conflictsWithLeague(league, input))) {
+      throw new StoreError('league exists', 'league_exists');
+    }
+    const league: League = {
+      id: crypto.randomUUID(),
+      name: input.name,
+      code: input.cc_code,
+      cc_code: input.cc_code,
+      cc_league_id: input.cc_league_id,
+    };
+    this.leagues.push(league);
+    return clone(league);
   }
 
   async listTeams(leagueId: string): Promise<TeamRecord[]> {

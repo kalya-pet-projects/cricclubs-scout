@@ -90,9 +90,10 @@ describe('sidebar shell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Leagues' }))
     expect(await screen.findByRole('heading', { name: 'Leagues' })).toBeInTheDocument()
-    expect(screen.getByText('DDCL')).toBeInTheDocument()
+    expect(await screen.findByText('DDCL')).toBeInTheDocument()
     expect(screen.getByText('DublinandDanvilleCricketLeague')).toBeInTheDocument()
-    expect(screen.getByText(/read-only for now/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add league' })).toBeInTheDocument()
+    expect(screen.getByLabelText('League name')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Pending requests' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve & Tag' })).not.toBeInTheDocument()
 
@@ -120,7 +121,7 @@ describe('sidebar shell', () => {
 
     renderAt('/admin#leagues', <AdminPage api={api} me={me} />)
     expect(await screen.findByRole('heading', { name: 'Leagues' })).toBeInTheDocument()
-    expect(screen.getByText(/coming next/i)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Add league' })).toBeInTheDocument()
   })
 
   it('collapses the desktop rail without covering the page in a drawer', async () => {

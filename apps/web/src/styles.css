@@ -206,11 +206,19 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .role-badge.admin{background:var(--gold);color:#1b1300}
 .role-badge.player{background:#2fd27a22;color:var(--green)}
 .side-out{width:100%;height:44px}
-.league-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.league-list li{display:grid;gap:2px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
-.league-list b,.league-list .code,.league-list .seasons{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.league-list b{font-size:15px}
-.league-list .code,.league-list .seasons{color:var(--mut);font-size:12px}
+.league-form{display:grid;gap:10px;margin:0 0 14px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.league-form h3{margin:2px 0 0}
+.league-form label{display:grid;gap:4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.league-form input,.league-form .btn{width:100%}
+.league-form .msg{margin:0}
+.league-form .ok{margin:0}
+.league-table{table-layout:fixed}
+.league-table th,.league-table td{text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.league-table th:nth-child(1),.league-table td:nth-child(1){width:42%}
+.league-table th:nth-child(2),.league-table td:nth-child(2){width:33%}
+.league-table th:nth-child(3),.league-table td:nth-child(3){width:25%}
+.league-table b{display:block;font-size:14px}
+.league-table .seasons{display:block;color:var(--mut);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
 @media (min-width:900px){
   .app-shell{display:grid;grid-template-columns:248px minmax(0,1fr);align-items:start}
   .app-shell.is-collapsed{grid-template-columns:76px minmax(0,1fr)}

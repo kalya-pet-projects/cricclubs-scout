@@ -91,8 +91,8 @@ export function dossierEtag(
 }
 
 export function seedWorld(store: InMemoryStore): void {
-  store.addLeague({ id: 'srca', name: 'SRCA USA' });
-  store.addLeague({ id: 'ddcl', name: 'DDCL' });
+  store.addLeague({ id: 'srca', name: 'SRCA USA', code: 'SRCA', cc_code: 'SRCA', cc_league_id: 'srca' });
+  store.addLeague({ id: 'ddcl', name: 'DDCL', code: 'DDCL', cc_code: 'DDCL', cc_league_id: 'ddcl' });
   store.addTeam({ id: 'dabangg', league_id: 'srca', name: 'Dabangg' });
   store.addTeam({ id: 'goodfellas', league_id: 'srca', name: 'Goodfellas' });
   store.addTeam({ id: 'warriors', league_id: 'srca', name: 'Warriors' });

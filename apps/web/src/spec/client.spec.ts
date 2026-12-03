@@ -118,7 +118,7 @@ describe('live API client', () => {
     expect(me.grants[0]).toMatchObject({ league_id: 'lg-ddcl', team_id: 'falcons', scope: 'team', is_tagged: true })
 
     const leagues = await api.getLeagues()
-    expect(leagues).toEqual([{ id: 'lg-ddcl', name: 'DDCL', code: 'lg-ddcl', seasons: [] }])
+    expect(leagues).toEqual([{ id: 'lg-ddcl', name: 'DDCL', code: 'lg-ddcl', cc_code: 'lg-ddcl', cc_league_id: null, seasons: [] }])
 
     const teams = await api.getTeams('lg-ddcl')
     expect(teams.map(team => ({ id: team.id, view: team.view, is_tagged: team.is_tagged, group: team.group }))).toEqual([
@@ -227,6 +227,40 @@ describe('live API client', () => {
     const api = createLiveApi({ baseUrl: 'http://localhost:8787/', fetchImpl })
     await api.getLeagues()
     expect(seen).toEqual(['http://localhost:8787/api/leagues'])
+  })
+
+  it('posts a league with canonical keys and unwraps the created league', async () => {
+    const fetchImpl: typeof fetch = vi.fn(async (input, init) => {
+      expect(String(input)).toBe('http://localhost:8787/api/admin/leagues')
+      expect(init?.method).toBe('POST')
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token')
+      expect(init?.body).toBe(JSON.stringify({
+        name: 'Dublin & Danville Cricket League',
+        cc_code: 'DDCL',
+        cc_league_id: 'https://cricclubs.com/DDCL',
+      }))
+      return json({
+        league: {
+          id: 'lg-1',
+          name: 'Dublin & Danville Cricket League',
+          code: 'DDCL',
+          cc_code: 'DDCL',
+          cc_league_id: 'DDCL',
+        },
+      }, 201)
+    })
+    const api = createLiveApi({ baseUrl: 'http://localhost:8787', fetchImpl, getToken: () => 'token' })
+    await expect(api.adminCreateLeague({
+      name: 'Dublin & Danville Cricket League',
+      cc_code: 'DDCL',
+      cc_league_id: 'https://cricclubs.com/DDCL',
+    })).resolves.toEqual({
+      id: 'lg-1',
+      name: 'Dublin & Danville Cricket League',
+      code: 'DDCL',
+      cc_code: 'DDCL',
+      cc_league_id: 'DDCL',
+    })
   })
 })
 

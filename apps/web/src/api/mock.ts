@@ -5,6 +5,7 @@ import type {
   ApproveBody,
   BeatArea,
   Dossier,
+  CreatedLeague,
   Grant,
   GrantInput,
   Insight,
@@ -546,6 +547,14 @@ function freshPeople(): Map<string, Me> {
 export function createDemoApi(initial: Persona = 'player'): Api {
   const people = freshPeople()
   let persona = initial
+  const leagues: League[] = [{
+    id: LEAGUE,
+    name: 'DDCL',
+    code: 'DublinandDanvilleCricketLeague',
+    cc_code: 'DublinandDanvilleCricketLeague',
+    cc_league_id: '1842',
+    seasons: SEASONS,
+  }]
 
   const current = () => {
     const me = people.get(personaMe(persona).id)
@@ -570,12 +579,7 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       return clone(me)
     },
     async getLeagues(): Promise<League[]> {
-      return [{
-        id: LEAGUE,
-        name: 'DDCL',
-        code: 'DublinandDanvilleCricketLeague',
-        seasons: SEASONS,
-      }]
+      return clone(leagues)
     },
     async getTeams(leagueId: string) {
       if (leagueId !== LEAGUE) return []
@@ -648,5 +652,69 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       user.grants = []
       return clone(user)
     },
+    async adminCreateLeague(body): Promise<CreatedLeague> {
+      assertAdmin()
+      const name = body.name.trim()
+      const code = body.cc_code.trim().toUpperCase()
+      if (!name || name.length > 120) throw new ApiError(400, JSON.stringify({ error: 'invalid_field', fields: ['name'] }))
+      if (!/^[A-Z0-9_-]{1,32}$/.test(code)) throw new ApiError(400, JSON.stringify({ error: 'invalid_field', fields: ['cc_code'] }))
+      const club = demoClubId(body.cc_league_id)
+      if (!club) throw new ApiError(400, JSON.stringify({ error: 'invalid_field', fields: ['cc_league_id'] }))
+      if (leagues.some(league => (league.cc_code || league.code).toUpperCase() === code || league.cc_league_id === club)) {
+        throw new ApiError(409, JSON.stringify({ error: 'league_exists' }))
+      }
+      const created: CreatedLeague = {
+        id: crypto.randomUUID(),
+        name,
+        code,
+        cc_code: code,
+        cc_league_id: club,
+      }
+      leagues.push({ ...created, seasons: [] })
+      leagues.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+      return created
+    },
+  }
+}
+
+const CLUB_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
+
+/** Demo stand-in for the API club id / CricClubs URL parser. */
+function demoClubId(raw: string): string | null {
+  const value = raw.trim()
+  if (!value || value.length > 500) return null
+  const shorthand = value.match(/^(?:clubId|leagueId|club_id|league_id)=([^&#\s]+)$/i)
+  if (shorthand?.[1]) return acceptClub(decodeDemo(shorthand[1]))
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(value) && !/^(?:www\.)?cricclubs\.com(?:[/?#]|$)/i.test(value)) {
+    return acceptClub(value)
+  }
+  let url: URL
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`)
+  } catch {
+    return null
+  }
+  const host = url.hostname.replace(/\.$/, '').replace(/^www\./, '').toLowerCase()
+  if (host !== 'cricclubs.com' && !host.endsWith('.cricclubs.com')) return null
+  for (const key of ['clubid', 'club_id', 'leagueid', 'league_id']) {
+    for (const [name, param] of url.searchParams) {
+      if (name.toLowerCase() === key && param.trim()) return acceptClub(decodeDemo(param))
+    }
+  }
+  const segment = url.pathname.split('/').map(part => part.trim()).filter(Boolean)[0]
+  return segment ? acceptClub(decodeDemo(segment)) : null
+}
+
+function acceptClub(value: string): string | null {
+  const id = value.trim()
+  if (!id || /\s/.test(id) || !CLUB_PATTERN.test(id)) return null
+  return id
+}
+
+function decodeDemo(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' ')).trim()
+  } catch {
+    return value.trim()
   }
 }
