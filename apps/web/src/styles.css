@@ -182,7 +182,14 @@ h1{font:42px/.95 var(--disp);letter-spacing:.4px;margin:0 0 8px}
 .bar-top{display:flex;align-items:center;gap:10px;min-width:0}
 .bar-top .brand{margin:0;min-width:0;flex:1}
 .bar-top .logo{white-space:nowrap}
-.bar-signin{flex:none;height:36px;padding:0 12px}
+.bar-brand{white-space:nowrap;overflow:hidden}
+.bar-sep{color:var(--mut);font-weight:700;flex:none}
+.bar-sport{font:800 14px/1 var(--body);letter-spacing:-.02em;flex:none}
+.bar-sport-cat{color:var(--mut);font-weight:600;font-size:13px;flex:none}
+.bar-context{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}
+.bar-signin{margin-left:auto;flex:none;width:36px;height:36px;display:grid;place-items:center;padding:0;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--mut);text-decoration:none}
+.bar-signin:hover{color:var(--tx);border-color:#7ce81a}
+.user-mark{width:18px;height:18px;display:block}
 a.ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;text-decoration:none}
 a.side-out{width:100%;justify-content:flex-start}
 .guest-return{display:flex;justify-content:center;margin:4px 0 8px}
@@ -297,6 +304,8 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 @media (max-width:420px){
   .bar-top .wordmark{font-size:17px}
   .bar-top .trophy-mark{width:28px;height:28px}
+  .bar-sport{font-size:13px}
+  .bar-sport-cat{display:none}
   .foot-tag{font-size:10px;letter-spacing:.12em}
 }
 
@@ -318,9 +327,22 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-onboard label,.fpl-pins legend{display:block;margin:12px 0 4px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
 .fpl-onboard input,.card input[type="search"]{width:100%}
 .fpl-onboard .btn{margin-top:8px}
+.fpl-guest-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.fpl-guest-actions .btn,.fpl-guest-actions .ghost{margin-top:0}
 .fpl-pins{margin:8px 0 0;padding:0;border:0}
 .fpl-pins .check{margin:8px 0}
-.kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fpl-kpis{display:grid;gap:8px;margin:12px 0}
+.fpl-kpis .tiles{margin:0}
+.kpi-row{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.kpi-row .tile{display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-height:76px}
+.kpi-row .v,.kpi-row .k{white-space:nowrap}
+.chips-remaining{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.chips-remaining .k{margin:0;flex:none}
+.chip-slots{flex:1 1 280px;display:flex;flex-wrap:nowrap;gap:6px;min-width:0;overflow-x:auto}
+.chip-slot{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border-radius:999px;white-space:nowrap;font:800 12px var(--body)}
+.chip-slot.is-available{color:#7ce81a;background:#7ce81a1f;border:1px solid #7ce81a}
+.chip-slot.is-spent{color:var(--mut);background:transparent;border:1px solid var(--line);text-decoration:line-through}
+.chip-pill.is-compact{height:18px;padding:0 6px}
 .fpl-dock .dock-in{max-width:1120px;width:100%}
 .fpl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-bottom:8px}
 .fpl-head [hidden]{display:none !important}
@@ -330,6 +352,7 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-scroll{overflow-x:auto;margin:0;-webkit-overflow-scrolling:touch}
 .fpl-scroll table{width:100%;border-collapse:collapse}
 .fpl-scroll th,.fpl-scroll td{padding:10px 12px;text-align:left;white-space:nowrap;vertical-align:middle}
+.chips-cell{white-space:nowrap}
 .fpl-scroll th{font-size:10.5px;letter-spacing:.06em}
 .fpl-scroll .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 @media (max-width:1099px){
@@ -372,7 +395,6 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-plan-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 .fpl-mark{padding:0 4px;border-radius:4px;background:#7ce81a22;color:#7ce81a}
 @media (min-width:720px){
-  .kpi-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
   .fpl-split,.fpl-vs{grid-template-columns:1fr auto 1fr;align-items:center}
   .fpl-split{grid-template-columns:1fr 1fr;align-items:start}
 }

@@ -6,6 +6,7 @@ import { FplLeagueHeader, FplReport, type FplTab } from '../components/FplReport
 import { Shell } from '../components/Shell'
 import {
   FPL_LEAGUE_KEY,
+  SAMPLE_LEAGUE_ID,
   defaultLeagueId,
   defaultRivalId,
   fplErrorMessage,
@@ -239,6 +240,7 @@ export function FplPage({
           refreshing={Boolean(report) && reportLoading}
           tab={report ? tab : null}
           actions={actions}
+          guest={!signedIn}
           onTab={setTab}
         />
       ) : null}
@@ -246,6 +248,7 @@ export function FplPage({
         <FplReport
           report={report}
           tab={tab}
+          guest={!signedIn}
           onScoutRival={chooseRival}
         />
       ) : null}
@@ -376,13 +379,25 @@ function GuestPreviewForm({ onPreview }: { onPreview: (leagueId: number, teamId:
       <form className="card fpl-onboard" onSubmit={submit}>
         <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
         <h1>Preview a <span>mini-league</span></h1>
-        <p className="hint">Public mini-league standings load without an account. A team id personalises the rival scout.</p>
+        <p className="hint">Public mini-league standings load without an account. A team id highlights your row.</p>
         <label htmlFor="guest-league">Mini-league ID</label>
         <input id="guest-league" inputMode="numeric" autoComplete="off" value={league} onChange={event => setLeague(event.target.value)} />
         <label htmlFor="guest-team">Team ID</label>
         <input id="guest-team" inputMode="numeric" autoComplete="off" placeholder="Optional" value={team} onChange={event => setTeam(event.target.value)} />
         {error ? <div className="msg" role="alert">{error}</div> : null}
-        <button className="btn" type="submit">Preview mini-league</button>
+        <div className="fpl-guest-actions">
+          <button className="btn" type="submit">Preview mini-league</button>
+          <button
+            className="ghost"
+            type="button"
+            onClick={() => {
+              setError(null)
+              onPreview(SAMPLE_LEAGUE_ID, null)
+            }}
+          >
+            Try a sample league
+          </button>
+        </div>
       </form>
     </main>
   )

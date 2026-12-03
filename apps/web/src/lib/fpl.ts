@@ -7,6 +7,15 @@ import type {
 } from '../api/fpl'
 
 export const FPL_LEAGUE_KEY = 'fpl-league'
+/** Public mini-league used by the guest "Try a sample league" shortcut. */
+export const SAMPLE_LEAGUE_ID = 590560
+
+export const FPL_CHIPS = [
+  { id: 'wildcard', label: 'Wildcard', code: 'WC' },
+  { id: 'freehit', label: 'Free Hit', code: 'FH' },
+  { id: 'bboost', label: 'Bench Boost', code: 'BB' },
+  { id: '3xc', label: 'Triple Captain', code: 'TC' },
+] as const
 const MAX_INT = 2_147_483_647
 const MAX_PINS = 20
 

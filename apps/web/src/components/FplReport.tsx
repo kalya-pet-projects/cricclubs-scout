@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import type { PlayerCard, ScoutPlayer, ScoutReport, StandingRow } from '../api/fpl'
 import {
+  FPL_CHIPS,
   captainImpact,
   chipLabel,
   classLabel,
@@ -14,6 +16,7 @@ import {
   swingText,
   type EoFilter,
 } from '../lib/fpl'
+import { Card } from './ui'
 
 export type FplTab = 'overview' | 'ownership' | 'rival' | 'plan'
 
@@ -40,6 +43,7 @@ export function FplLeagueHeader({
   refreshing,
   tab,
   actions,
+  guest = false,
   onTab,
 }: {
   name?: string
@@ -47,6 +51,7 @@ export function FplLeagueHeader({
   refreshing: boolean
   tab: FplTab | null
   actions?: ReactNode
+  guest?: boolean
   onTab: (tab: FplTab) => void
 }) {
   return (
@@ -61,23 +66,29 @@ export function FplLeagueHeader({
             </div>
           </div>
           <div className="page-tabs" role="tablist" aria-label="Mini-league sections" hidden={tab == null}>
-            {tab ? TABS.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                id={`fpl-tab-${item.id}`}
-                aria-selected={tab === item.id}
-                aria-controls={`fpl-panel-${item.id}`}
-                className={tab === item.id ? 'on' : undefined}
-                onClick={() => {
-                  onTab(item.id)
-                  window.scrollTo(0, 0)
-                }}
-              >
-                {item.label}
-              </button>
-            )) : null}
+            {tab ? TABS.map(item => {
+              const locked = Boolean(guest) && item.id !== 'overview'
+              const className = [tab === item.id ? 'on' : '', locked ? 'locked' : ''].filter(Boolean).join(' ')
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  id={`fpl-tab-${item.id}`}
+                  aria-selected={tab === item.id}
+                  aria-controls={`fpl-panel-${item.id}`}
+                  className={className || undefined}
+                  title={locked ? 'Sign in to unlock' : undefined}
+                  onClick={() => {
+                    onTab(item.id)
+                    window.scrollTo(0, 0)
+                  }}
+                >
+                  {item.label}
+                  {locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
+                </button>
+              )
+            }) : null}
           </div>
           {actions}
         </div>
@@ -86,23 +97,42 @@ export function FplLeagueHeader({
   )
 }
 
+const LOCKED_TITLES: Record<Exclude<FplTab, 'overview'>, string> = {
+  ownership: 'EO & Differentials',
+  rival: 'Rival Scout',
+  plan: 'Transfer & Chip Plan',
+}
+
 export function FplReport({
   report,
   tab,
+  guest = false,
   onScoutRival,
 }: {
   report: ScoutReport
   tab: FplTab
+  guest?: boolean
   onScoutRival: (entryId: number) => void
 }) {
   const mine = report.standings.find(row => row.is_my_team)
+  const locked = guest && tab !== 'overview'
   return (
     <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
-        {tab === 'overview' ? <Overview report={report} onScoutRival={onScoutRival} /> : null}
-        {tab === 'ownership' ? <Ownership report={report} activeChip={mine?.active_chip ?? null} /> : null}
-        {tab === 'rival' ? <RivalScout report={report} /> : null}
-        {tab === 'plan' ? <ChipPlan report={report} mine={mine} /> : null}
+        {locked ? <SignInToUnlock title={LOCKED_TITLES[tab]} /> : null}
+        {!locked && tab === 'overview' ? <Overview report={report} onScoutRival={onScoutRival} /> : null}
+        {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={mine?.active_chip ?? null} /> : null}
+        {!locked && tab === 'rival' ? <RivalScout report={report} /> : null}
+        {!locked && tab === 'plan' ? <ChipPlan report={report} mine={mine} /> : null}
     </main>
+  )
+}
+
+function SignInToUnlock({ title }: { title: string }) {
+  return (
+    <Card icon="🔒" title={title}>
+      <p>Sign in to unlock effective ownership, rival scouting, and the transfer and chip plan for this mini-league.</p>
+      <p><Link className="btn" to="/signin">Sign in</Link></p>
+    </Card>
   )
 }
 
@@ -112,23 +142,24 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
   const gw = `${report.league.current_gw ?? '—'} / ${report.league.next_gw ?? '—'}`
   return (
     <>
-      <div className="tiles kpi-strip">
-        <article className="tile">
-          <div className="v">{gw}</div>
-          <div className="k">Current / next GW</div>
-        </article>
-        <article className="tile">
-          <div className="v">{mine ? `#${mine.rank}` : '—'}</div>
-          <div className="k">My rank</div>
-        </article>
-        <article className="tile">
-          <div className="v">{gap.value}</div>
-          <div className="k">{gap.label}</div>
-        </article>
-        <article className="tile">
-          <div className="v">{mine ? mine.chips_remaining.length : '—'}</div>
+      <div className="fpl-kpis">
+        <div className="tiles kpi-row">
+          <article className="tile">
+            <div className="v">{gw}</div>
+            <div className="k">Current / next GW</div>
+          </article>
+          <article className="tile">
+            <div className="v">{mine ? `#${mine.rank}` : '—'}</div>
+            <div className="k">My rank</div>
+          </article>
+          <article className="tile">
+            <div className="v">{gap.value}</div>
+            <div className="k">{gap.label}</div>
+          </article>
+        </div>
+        <article className="tile chips-remaining">
           <div className="k">Chips remaining</div>
-          {mine && mine.chips_remaining.length > 0 ? <ChipPills names={mine.chips_remaining} /> : null}
+          <ChipSlots names={mine ? mine.chips_remaining : null} />
         </article>
       </div>
       <section className="card">
@@ -171,7 +202,7 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
                   <td className="num">{row.gap_to_first}</td>
                   <td>{row.captain_name ?? '—'}</td>
                   <td>{row.active_chip ? chipLabel(row.active_chip) : '—'}</td>
-                  <td><ChipPills names={row.chips_remaining} /></td>
+                  <td className="chips-cell"><CompactChipPills names={row.chips_remaining} /></td>
                 </tr>
               ))}
             </tbody>
@@ -354,7 +385,7 @@ function RivalScout({ report }: { report: ScoutReport }) {
 }
 
 function ChipPlan({ report, mine }: { report: ScoutReport; mine: StandingRow | undefined }) {
-  const lines = report.transfer_and_chip_plan.recommendations
+  const lines = report.transfer_and_chip_plan?.recommendations ?? []
   return (
     <section className="card">
       <div className="ch">
@@ -412,6 +443,49 @@ function PlayerList({ title, players }: { title: string; players: readonly Playe
       ))}
     </section>
   )
+}
+
+function ChipSlots({ names }: { names: readonly string[] | null }) {
+  if (names == null) return <span className="hint">—</span>
+  const counts = chipCounts(names)
+  return (
+    <div className="chip-slots" aria-label="Chip slots">
+      {FPL_CHIPS.map(chip => {
+        const count = counts.get(chip.id) ?? 0
+        const available = count > 0
+        const text = available && count > 1 ? `${chip.label} ×${count}` : chip.label
+        return (
+          <span key={chip.id} className={available ? 'chip-slot is-available' : 'chip-slot is-spent'} title={chip.label}>
+            {text}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function CompactChipPills({ names }: { names: readonly string[] }) {
+  const counts = chipCounts(names)
+  const slots = FPL_CHIPS.filter(chip => (counts.get(chip.id) ?? 0) > 0)
+  if (slots.length === 0) return <span className="fpl-manager">—</span>
+  return (
+    <span className="fpl-pills">
+      {slots.map(chip => {
+        const count = counts.get(chip.id) ?? 0
+        return (
+          <span className="chip-pill is-compact" key={chip.id} title={chip.label}>
+            {count > 1 ? `${chip.code} ×${count}` : chip.code}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
+function chipCounts(names: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return counts
 }
 
 function ChipPills({ names }: { names: readonly string[] }) {
