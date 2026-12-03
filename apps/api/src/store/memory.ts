@@ -3,9 +3,12 @@ import { conflictsWithLeague } from '../leagues/input.ts';
 import type {
   AppRole,
   AppStatus,
+  ClaimDisputeRecord,
+  ClaimDisputeStatus,
   DossierSnapshot,
   League,
   NewLeague,
+  PlayerClaimRecord,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -14,10 +17,24 @@ import type {
   UserRecord,
 } from '../types.ts';
 import { orderPeriods } from './periods.ts';
-import { StoreError, type AppStore, type FplProfile, type FplProfileInput } from './types.ts';
+import {
+  StoreError,
+  type AppStore,
+  type CreateDisputeInput,
+  type FplProfile,
+  type FplProfileInput,
+  type UpsertClaimInput,
+} from './types.ts';
 
 function clone<T>(value: T): T {
   return structuredClone(value);
+}
+
+export interface MemoryTeamPlayer {
+  league_id: string;
+  team_id: string;
+  cc_player_id: string;
+  canonical_name: string;
 }
 
 /**
@@ -30,6 +47,10 @@ export class InMemoryStore implements AppStore {
   private snapshots: DossierSnapshot[] = [];
   private users = new Map<string, UserRecord>();
   private fplProfiles = new Map<string, FplProfile>();
+  private teamPlayers: MemoryTeamPlayer[] = [];
+  private teamAliases = new Map<string, string[]>();
+  private playerClaims = new Map<string, PlayerClaimRecord>();
+  private claimDisputes = new Map<string, ClaimDisputeRecord>();
 
   addLeague(league: League): void {
     this.leagues = this.leagues.filter((item) => item.id !== league.id);
@@ -39,6 +60,19 @@ export class InMemoryStore implements AppStore {
   addTeam(team: TeamRecord): void {
     this.teams = this.teams.filter((item) => item.id !== team.id);
     this.teams.push(clone(team));
+  }
+
+  addTeamPlayer(player: MemoryTeamPlayer): void {
+    this.teamPlayers = this.teamPlayers.filter(
+      (item) => !(item.league_id === player.league_id && item.team_id === player.team_id && item.cc_player_id === player.cc_player_id),
+    );
+    this.teamPlayers.push(clone(player));
+  }
+
+  addTeamAlias(teamId: string, alias: string): void {
+    const existing = this.teamAliases.get(teamId) ?? [];
+    if (!existing.includes(alias)) existing.push(alias);
+    this.teamAliases.set(teamId, existing);
   }
 
   putSnapshot(snapshot: DossierSnapshot): void {
@@ -165,6 +199,181 @@ export class InMemoryStore implements AppStore {
     };
     this.fplProfiles.set(userId, next);
     return clone(next);
+  }
+
+  async findTeamPlayerByCcId(leagueId: string, teamId: string, ccPlayerId: string): Promise<{ canonical_name: string } | null> {
+    const found = this.teamPlayers.find(
+      (item) => item.league_id === leagueId && item.team_id === teamId && item.cc_player_id === ccPlayerId,
+    );
+    return found ? { canonical_name: found.canonical_name } : null;
+  }
+
+  async listTeamAliases(teamId: string): Promise<string[]> {
+    return [...(this.teamAliases.get(teamId) ?? [])];
+  }
+
+  async getPlayerClaimByCcId(ccPlayerId: string): Promise<PlayerClaimRecord | null> {
+    const claim = this.playerClaims.get(ccPlayerId);
+    return claim ? clone(claim) : null;
+  }
+
+  async listUserClaims(userId: string): Promise<PlayerClaimRecord[]> {
+    const list = [...this.playerClaims.values()].filter((claim) => claim.user_id === userId);
+    list.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    return clone(list);
+  }
+
+  async upsertPlayerClaimAndGrant(input: UpsertClaimInput): Promise<PlayerClaimRecord> {
+    const existing = this.playerClaims.get(input.cricclubs_player_id);
+    if (existing && existing.user_id !== input.user_id) {
+      throw new StoreError('player profile already claimed', 'claim_conflict');
+    }
+    const now = new Date().toISOString();
+    const record: PlayerClaimRecord = {
+      id: existing?.id ?? crypto.randomUUID(),
+      user_id: input.user_id,
+      cricclubs_player_id: input.cricclubs_player_id,
+      player_url: input.player_url,
+      player_name: input.player_name ?? existing?.player_name ?? null,
+      league_id: input.league_id,
+      team_id: input.team_id,
+      verified_via: input.verified_via,
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    this.playerClaims.set(input.cricclubs_player_id, record);
+
+    const user = this.users.get(input.user_id);
+    if (user) {
+      const nextGrants = user.grants.filter(
+        (grant) => !(grant.league === input.league_id && grant.team === input.team_id),
+      );
+      nextGrants.push({
+        league: input.league_id,
+        team: input.team_id,
+        scope: 'team',
+        is_tagged: true,
+      });
+      applyGrants(user, nextGrants);
+      user.membership_version += 1;
+    }
+
+    return clone(record);
+  }
+
+  async createClaimDispute(input: CreateDisputeInput): Promise<ClaimDisputeRecord> {
+    const duplicate = [...this.claimDisputes.values()].find(
+      (item) =>
+        item.status === 'open' &&
+        item.cricclubs_player_id === input.cricclubs_player_id &&
+        item.challenger_user_id === input.challenger_user_id,
+    );
+    if (duplicate) {
+      throw new StoreError('dispute already open', 'dispute_exists');
+    }
+    const now = new Date().toISOString();
+    const record: ClaimDisputeRecord = {
+      id: crypto.randomUUID(),
+      cricclubs_player_id: input.cricclubs_player_id,
+      player_url: input.player_url,
+      player_name: input.player_name,
+      league_id: input.league_id,
+      team_id: input.team_id,
+      existing_holder_user_id: input.existing_holder_user_id,
+      challenger_user_id: input.challenger_user_id,
+      note: input.note,
+      status: 'open',
+      resolved_by: null,
+      resolved_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.claimDisputes.set(record.id, record);
+    return clone(record);
+  }
+
+  async listUserDisputes(userId: string): Promise<ClaimDisputeRecord[]> {
+    const list = [...this.claimDisputes.values()].filter((item) => item.challenger_user_id === userId);
+    list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return clone(list);
+  }
+
+  async listClaimDisputes(status?: ClaimDisputeStatus): Promise<ClaimDisputeRecord[]> {
+    const list = [...this.claimDisputes.values()].filter((item) => !status || item.status === status);
+    list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return clone(list);
+  }
+
+  async resolveClaimDispute(
+    disputeId: string,
+    action: 'approve' | 'reject',
+    adminId: string,
+  ): Promise<ClaimDisputeRecord> {
+    const dispute = this.claimDisputes.get(disputeId);
+    if (!dispute) throw new StoreError('dispute not found', 'not_found');
+    if (dispute.status !== 'open') throw new StoreError('dispute already resolved', 'dispute_already_resolved');
+
+    const now = new Date().toISOString();
+    if (action === 'reject') {
+      dispute.status = 'rejected';
+      dispute.resolved_by = adminId;
+      dispute.resolved_at = now;
+      dispute.updated_at = now;
+      return clone(dispute);
+    }
+
+    // Atomic transfer: update claim owner, remove old holder team grant, upsert challenger team grant, bump mv for both.
+    const existingClaim = this.playerClaims.get(dispute.cricclubs_player_id);
+    const transferred: PlayerClaimRecord = {
+      id: existingClaim?.id ?? crypto.randomUUID(),
+      user_id: dispute.challenger_user_id,
+      cricclubs_player_id: dispute.cricclubs_player_id,
+      player_url: dispute.player_url,
+      player_name: dispute.player_name ?? existingClaim?.player_name ?? null,
+      league_id: dispute.league_id,
+      team_id: dispute.team_id,
+      verified_via: 'admin_transfer',
+      created_at: existingClaim?.created_at ?? now,
+      updated_at: now,
+    };
+    this.playerClaims.set(dispute.cricclubs_player_id, transferred);
+
+    const oldHolder = this.users.get(dispute.existing_holder_user_id);
+    if (oldHolder) {
+      applyGrants(
+        oldHolder,
+        oldHolder.grants.filter((grant) => !(grant.league === dispute.league_id && grant.team === dispute.team_id)),
+      );
+      oldHolder.membership_version += 1;
+    }
+
+    const challenger = this.users.get(dispute.challenger_user_id);
+    if (challenger) {
+      const nextGrants = challenger.grants.filter(
+        (grant) => !(grant.league === dispute.league_id && grant.team === dispute.team_id),
+      );
+      nextGrants.push({
+        league: dispute.league_id,
+        team: dispute.team_id,
+        scope: 'team',
+        is_tagged: true,
+      });
+      applyGrants(challenger, nextGrants);
+      challenger.membership_version += 1;
+    }
+
+    for (const other of this.claimDisputes.values()) {
+      if (other.id !== dispute.id && other.status === 'open' && other.cricclubs_player_id === dispute.cricclubs_player_id) {
+        other.existing_holder_user_id = dispute.challenger_user_id;
+        other.updated_at = now;
+      }
+    }
+
+    dispute.status = 'approved';
+    dispute.resolved_by = adminId;
+    dispute.resolved_at = now;
+    dispute.updated_at = now;
+    return clone(dispute);
   }
 
   private requireUser(userId: string): UserRecord {

@@ -248,6 +248,69 @@ export interface Dossier {
   prepare?: PrepareNext
 }
 
+
+export interface CricketClaim {
+  id: string
+  user_id: string
+  cricclubs_player_id: string
+  player_url: string
+  player_name: string | null
+  league_id: string
+  league_name: string
+  team_id: string
+  team_name: string
+  verified_via: 'db' | 'live_cricclubs'
+  created_at: string
+  updated_at: string
+}
+
+export interface CricketDispute {
+  id: string
+  cricclubs_player_id: string
+  player_url: string
+  player_name: string | null
+  league_id: string
+  league_name: string
+  team_id: string
+  team_name: string
+  existing_holder_user_id: string
+  challenger_user_id: string
+  note: string | null
+  status: 'open' | 'approved' | 'rejected'
+  created_at: string
+  resolved_at: string | null
+  resolved_by: string | null
+}
+
+export interface AdminEscalation extends CricketDispute {
+  existing_holder_email: string
+  challenger_email: string
+}
+
+export interface ClaimTeamBody {
+  league_id: string
+  team_id: string
+  player_url: string
+}
+
+export interface ClaimTeamResponse {
+  claim: CricketClaim
+  granted: boolean
+  verified_via: 'db' | 'live_cricclubs'
+}
+
+export interface ReportFakeBody {
+  league_id: string
+  team_id: string
+  player_url: string
+  note?: string | null
+}
+
+export interface CricketClaimsList {
+  claims: CricketClaim[]
+  disputes: CricketDispute[]
+}
+
 export interface Api {
   getMe(): Promise<Me>
   patchRequest(body: RequestBody): Promise<Me>
@@ -259,4 +322,9 @@ export interface Api {
   adminGrants(userId: string, body: { grants: GrantInput[] }): Promise<AdminUser>
   adminRevoke(userId: string): Promise<AdminUser>
   adminCreateLeague(body: CreateLeagueBody): Promise<CreatedLeague>
+  getCricketClaims(): Promise<CricketClaimsList>
+  claimTeam(body: ClaimTeamBody): Promise<ClaimTeamResponse>
+  reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute>
+  adminListEscalations(status?: 'open' | 'approved' | 'rejected'): Promise<AdminEscalation[]>
+  adminResolveEscalation(disputeId: string, action: 'approve' | 'reject'): Promise<AdminEscalation>
 }

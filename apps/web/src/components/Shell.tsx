@@ -3,7 +3,6 @@ import { Link, useLocation } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { canAccessAdmin } from '../lib/access'
 import { FANTASY_LEAGUES, SPORTS_LEAGUES, activeSport, navIsActive, sportDocumentTitle, type ActiveSport, type LeagueNavItem } from '../lib/sports'
-import { PendingBanner } from '../pages/PendingPage'
 import { AppFooter, TrophyMark, Wordmark } from './brand'
 
 const RAIL_KEY = 'cric-scout-rail'
@@ -30,7 +29,6 @@ function useDesktop(): boolean {
 export function Shell({
   me,
   onSignOut,
-  onAccountChange,
   picks,
   children,
 }: {
@@ -46,6 +44,12 @@ export function Shell({
   const [collapsed, setCollapsed] = useState(() => sessionStorage.getItem(RAIL_KEY) === '1')
   const [sportsOpen, setSportsOpen] = useState(true)
   const [fantasyOpen, setFantasyOpen] = useState(true)
+  const onCricketRequests = location.pathname === '/cricket/requests'
+  const [cricketOpen, setCricketOpen] = useState(onCricketRequests)
+
+  useEffect(() => {
+    if (onCricketRequests) setCricketOpen(true)
+  }, [onCricketRequests])
 
   useEffect(() => {
     if (desktop) setMobileOpen(false)
@@ -113,7 +117,8 @@ export function Shell({
   const onAdmin = location.pathname === '/admin'
   const params = new URLSearchParams(location.search)
   const leaguesOn = onAdmin && (params.get('tab') === 'leagues' || location.hash === '#leagues')
-  const usersOn = onAdmin && !leaguesOn
+  const escalationsOn = onAdmin && (params.get('tab') === 'escalations' || location.hash === '#escalations')
+  const usersOn = onAdmin && !leaguesOn && !escalationsOn
   const rail = desktop && collapsed
   const showSports = rail || sportsOpen
   const showFantasy = rail || fantasyOpen
@@ -147,7 +152,44 @@ export function Shell({
               <span className="nav-text">Sports Leagues</span>
               <span className="chev" aria-hidden="true">{sportsOpen ? '▾' : '▸'}</span>
             </button>
-            {showSports ? <div className="side-items">{SPORTS_LEAGUES.map(item => sportLink(item, navIsActive(item, location.pathname, onAdmin), dismiss))}</div> : null}
+            {showSports ? (
+              <div className="side-items">
+                {SPORTS_LEAGUES.map(item =>
+                  item.id === 'cricket' ? (
+                    <div key={item.id} className="nav-tree">
+                      <div className="nav-branch">
+                        {sportLink(item, navIsActive(item, location.pathname, onAdmin), dismiss)}
+                        {!rail ? (
+                          <button
+                            type="button"
+                            className="nav-plus"
+                            aria-label={cricketOpen ? 'Collapse Cricket options' : 'Expand Cricket options'}
+                            aria-expanded={cricketOpen}
+                            onClick={() => setCricketOpen(open => !open)}
+                          >
+                            {cricketOpen ? '−' : '+'}
+                          </button>
+                        ) : null}
+                      </div>
+                      {cricketOpen && !rail ? (
+                        <div className="nav-sub">
+                          <Link
+                            to="/cricket/requests"
+                            className={onCricketRequests ? 'nav-link nav-sub-link on' : 'nav-link nav-sub-link'}
+                            aria-current={onCricketRequests ? 'page' : undefined}
+                            onClick={dismiss}
+                          >
+                            <span className="nav-text">Requests</span>
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    sportLink(item, navIsActive(item, location.pathname, onAdmin), dismiss)
+                  ),
+                )}
+              </div>
+            ) : null}
           </section>
           <section className="side-group" aria-label="Fantasy Leagues">
             <button type="button" className="side-toggle" aria-expanded={fantasyOpen} onClick={() => setFantasyOpen(open => !open)}>
@@ -177,6 +219,15 @@ export function Shell({
                 <span className="nav-mark" aria-hidden="true">L</span>
                 <span className="nav-text">Leagues</span>
               </Link>
+              <Link
+                to="/admin?tab=escalations"
+                className={escalationsOn ? 'nav-link on' : 'nav-link'}
+                aria-current={escalationsOn ? 'page' : undefined}
+                onClick={dismiss}
+              >
+                <span className="nav-mark" aria-hidden="true">E</span>
+                <span className="nav-text">Escalations</span>
+              </Link>
             </>
           ) : null}
         </div>
@@ -202,7 +253,6 @@ export function Shell({
         </div>
       </aside>
       <div className="shell-main">
-        {me?.status === 'pending' ? <PendingBanner me={me} onSaved={onAccountChange} /> : null}
         <div className={`sticky${picks ? ' has-picks' : ''}`} id="bar">
           <div className="bar-top">
             <button

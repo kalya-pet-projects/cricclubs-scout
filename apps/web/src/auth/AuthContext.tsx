@@ -35,6 +35,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const supabaseReady = supabaseConfigured()
 
   const refreshMe = useCallback(async () => {
+    const supabase = await getSupabase()
+    if (supabase && !sessionStorage.getItem(PERSONA_KEY)) {
+      const { data } = await supabase.auth.refreshSession()
+      if (data.session?.access_token) setAccessToken(data.session.access_token)
+    }
     const next = await api.getMe()
     setMe(next)
   }, [])

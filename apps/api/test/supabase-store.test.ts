@@ -323,8 +323,16 @@ test('TABLES and the store source use the migration names only', () => {
     admin_grants: 'admin_grants',
     leagues: 'leagues',
     teams: 'teams',
+    team_aliases: 'team_aliases',
+    players: 'players',
+    player_aliases: 'player_aliases',
+    batting_entries: 'batting_entries',
+    bowling_entries: 'bowling_entries',
+    rankings: 'rankings',
     team_scouting_snapshots: 'team_scouting_snapshots',
     user_fpl_profiles: 'user_fpl_profiles',
+    player_profile_claims: 'player_profile_claims',
+    claim_disputes: 'claim_disputes',
   });
   const source = readFileSync(new URL('../src/store/supabase.ts', import.meta.url), 'utf8');
   for (const name of RETIRED) assert.equal(mentionsRetired(source, name), false, name);
@@ -609,16 +617,17 @@ test('listLeagues, listTeams, and getTeam map canonical_name to the API team nam
     { id: 'league-b', name: 'Bravo', code: 'b', cc_code: 'b', cc_league_id: null },
   ]);
   assert.deepEqual(await store.listTeams('league-a'), [
-    { id: 'team-a', league_id: 'league-a', name: 'Alpha', logo: null },
-    { id: 'team-z', league_id: 'league-a', name: 'Zulu', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg' },
+    { id: 'team-a', league_id: 'league-a', name: 'Alpha', logo: null, cc_team_id: '1' },
+    { id: 'team-z', league_id: 'league-a', name: 'Zulu', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg', cc_team_id: '9' },
   ]);
   assert.deepEqual(await store.getTeam('team-z'), {
     id: 'team-z',
     league_id: 'league-a',
     name: 'Zulu',
     logo: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg',
+    cc_team_id: '9',
   });
-  assert.deepEqual(await store.getTeam('team-o'), { id: 'team-o', league_id: 'league-b', name: 'Other', logo: null });
+  assert.deepEqual(await store.getTeam('team-o'), { id: 'team-o', league_id: 'league-b', name: 'Other', logo: null, cc_team_id: '3' });
   assert.equal(await store.getTeam('missing'), null);
 
   const leagueQuery = groups(state.calls).find((group) => group[0]?.args[0] === 'leagues');

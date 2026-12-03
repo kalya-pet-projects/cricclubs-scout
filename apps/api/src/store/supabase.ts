@@ -4,10 +4,14 @@ import { conflictsWithLeague } from '../leagues/input.ts';
 import type {
   AppRole,
   AppStatus,
+  ClaimDisputeRecord,
+  ClaimDisputeStatus,
+  ClaimVerificationSource,
   DossierPayload,
   DossierSnapshot,
   League,
   NewLeague,
+  PlayerClaimRecord,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -19,35 +23,20 @@ import { orderPeriods } from './periods.ts';
 import {
   StoreError,
   type AppStore,
+  type CreateDisputeInput,
   type DbClient,
   type DbQuery,
   type DbResult,
   type FplProfile,
   type FplProfileInput,
+  type UpsertClaimInput,
 } from './types.ts';
 
 /**
- * Service-role adapter for supabase/migrations/20261202000001_initial_schema.sql.
- *
- * users(id, email, status, role, membership_version, requested_name,
- *   requested_league, requested_team, requested_fpl_team_id, created_at, updated_at)
- * admin_grants(user_id, league_id, team_id, is_tagged, scope, granted_by, granted_at)
- * leagues(id, cc_code, cc_league_id, name, rules)
- * teams(id, league_id, cc_team_id, canonical_name, slug, logo_url)
- * team_scouting_snapshots(id, team_id, period, view, version, payload, r2_key,
- *   source_run_id, generated_at)
- * user_fpl_profiles(user_id, fpl_team_id, team_name, manager_name,
- *   pinned_league_ids, created_at, updated_at)
- *
- * API grants stay `{ league, team, scope, is_tagged }`. `league` is `league_id`
- * and `team` is `team_id`. `teams.canonical_name` is the API team `name`.
- * `teams.logo_url` is the API team `logo`.
+ * Service-role adapter for supabase/migrations/*.sql.
  *
  * Authorization does not use the caller's Supabase JWT against RLS.
- * The API checks the access token, then reads with the service role.
- * Public league, team, and anonymous dossier reads use this same service-role
- * client. The route sanitizes those dossiers. No anon key and no RLS change.
- * Each snapshot row is one view; the highest version is the current payload.
+ * The API checks the access token, then reads/writes with the service role.
  * Triggers own `users.membership_version` (status, role, and admin_grants).
  */
 export const TABLES = {
@@ -55,8 +44,16 @@ export const TABLES = {
   admin_grants: 'admin_grants',
   leagues: 'leagues',
   teams: 'teams',
+  team_aliases: 'team_aliases',
+  players: 'players',
+  player_aliases: 'player_aliases',
+  batting_entries: 'batting_entries',
+  bowling_entries: 'bowling_entries',
+  rankings: 'rankings',
   team_scouting_snapshots: 'team_scouting_snapshots',
   user_fpl_profiles: 'user_fpl_profiles',
+  player_profile_claims: 'player_profile_claims',
+  claim_disputes: 'claim_disputes',
 } as const;
 
 const USER_COLUMNS =
@@ -66,6 +63,10 @@ const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
 const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
 const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
 const FPL_COLUMNS = 'user_id,fpl_team_id,team_name,manager_name,pinned_league_ids,created_at,updated_at';
+const CLAIM_COLUMNS =
+  'id,user_id,cricclubs_player_id,player_url,player_name,league_id,team_id,verified_via,created_at,updated_at';
+const DISPUTE_COLUMNS =
+  'id,cricclubs_player_id,player_url,player_name,league_id,team_id,existing_holder_user_id,challenger_user_id,note,status,resolved_by,resolved_at,created_at,updated_at';
 
 export function createSupabaseStoreFromEnv(url: string, serviceRoleKey: string): SupabaseStore {
   if (!url || !serviceRoleKey) {
@@ -219,8 +220,6 @@ export class SupabaseStore implements AppStore {
   async approveUser(userId: string, grants?: StoredGrant[], grantedBy?: string): Promise<UserRecord> {
     await this.requireUser(userId);
     if (grants) await this.replaceGrants(userId, grants, grantedBy);
-    // Status change bumps membership_version in the BEFORE UPDATE trigger.
-    // Grant writes bump it again. Re-read whatever the trigger stored.
     await this.ok(this.client.from(TABLES.users).update({ status: 'approved' }).eq('id', userId));
     return this.requireUser(userId);
   }
@@ -260,9 +259,196 @@ export class SupabaseStore implements AppStore {
   async setGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<UserRecord> {
     await this.requireUser(userId);
     await this.replaceGrants(userId, grants, grantedBy);
-    // admin_grants insert/delete already bumps users.membership_version.
-    // Writing it here would clobber that trigger with a stale increment.
     return this.requireUser(userId);
+  }
+
+  async findTeamPlayerByCcId(
+    leagueId: string,
+    teamId: string,
+    ccPlayerId: string,
+  ): Promise<{ canonical_name: string } | null> {
+    const player = await this.maybe(
+      this.client
+        .from(TABLES.players)
+        .select('id,canonical_name')
+        .eq('league_id', leagueId)
+        .eq('cc_player_id', ccPlayerId)
+        .maybeSingle(),
+    );
+    if (!player) return null;
+    const playerId = requiredString(player, 'id');
+    const canonicalName = requiredString(player, 'canonical_name');
+
+    // Verify this player is linked to the selected team via aliases, match entries, or rankings.
+    const linkTables = [
+      TABLES.player_aliases,
+      TABLES.batting_entries,
+      TABLES.bowling_entries,
+      TABLES.rankings,
+    ] as const;
+    for (const table of linkTables) {
+      const hit = await this.maybe(
+        this.client
+          .from(table)
+          .select('player_id')
+          .eq('player_id', playerId)
+          .eq('team_id', teamId)
+          .limit(1)
+          .maybeSingle(),
+      );
+      if (hit) return { canonical_name: canonicalName };
+    }
+    return null;
+  }
+
+  async listTeamAliases(teamId: string): Promise<string[]> {
+    const rows = await this.rows(
+      this.client.from(TABLES.team_aliases).select('alias').eq('team_id', teamId),
+    );
+    return rows
+      .map((row) => (typeof row.alias === 'string' ? row.alias.trim() : ''))
+      .filter((alias) => alias.length > 0);
+  }
+
+  async getPlayerClaimByCcId(ccPlayerId: string): Promise<PlayerClaimRecord | null> {
+    const row = await this.maybe(
+      this.client
+        .from(TABLES.player_profile_claims)
+        .select(CLAIM_COLUMNS)
+        .eq('cricclubs_player_id', ccPlayerId)
+        .maybeSingle(),
+    );
+    return row ? asPlayerClaim(row) : null;
+  }
+
+  async listUserClaims(userId: string): Promise<PlayerClaimRecord[]> {
+    const rows = await this.rows(
+      this.client
+        .from(TABLES.player_profile_claims)
+        .select(CLAIM_COLUMNS)
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false }),
+    );
+    return rows.map(asPlayerClaim);
+  }
+
+  async upsertPlayerClaimAndGrant(input: UpsertClaimInput): Promise<PlayerClaimRecord> {
+    const existing = await this.getPlayerClaimByCcId(input.cricclubs_player_id);
+    if (existing && existing.user_id !== input.user_id) {
+      throw new StoreError('player profile already claimed', 'claim_conflict');
+    }
+
+    await this.ok(
+      this.client.from(TABLES.player_profile_claims).upsert(
+        {
+          user_id: input.user_id,
+          cricclubs_player_id: input.cricclubs_player_id,
+          player_url: input.player_url,
+          player_name: input.player_name,
+          league_id: input.league_id,
+          team_id: input.team_id,
+          verified_via: input.verified_via,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'cricclubs_player_id' },
+      ),
+    );
+
+    // Upsert tagged team grant while preserving any other team grants (multi-team allowed).
+    await this.ok(
+      this.client.from(TABLES.admin_grants).upsert(
+        {
+          user_id: input.user_id,
+          league_id: input.league_id,
+          team_id: input.team_id,
+          is_tagged: true,
+          scope: 'team',
+          granted_by: input.user_id,
+          granted_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,league_id,team_id' },
+      ),
+    );
+
+    const saved = await this.getPlayerClaimByCcId(input.cricclubs_player_id);
+    if (!saved) throw new StoreError('player claim missing after upsert');
+    return saved;
+  }
+
+  async createClaimDispute(input: CreateDisputeInput): Promise<ClaimDisputeRecord> {
+    const id = crypto.randomUUID();
+    const result = await this.client.from(TABLES.claim_disputes).insert({
+      id,
+      cricclubs_player_id: input.cricclubs_player_id,
+      player_url: input.player_url,
+      player_name: input.player_name,
+      league_id: input.league_id,
+      team_id: input.team_id,
+      existing_holder_user_id: input.existing_holder_user_id,
+      challenger_user_id: input.challenger_user_id,
+      note: input.note,
+      status: 'open',
+    });
+    if (result.error) {
+      if (result.error.code === '23505' || /duplicate key/i.test(result.error.message)) {
+        throw new StoreError('dispute already open', 'dispute_exists');
+      }
+      const message = result.error.message || 'supabase request failed';
+      console.error(message);
+      throw new StoreError(message);
+    }
+    const row = await this.maybe(
+      this.client.from(TABLES.claim_disputes).select(DISPUTE_COLUMNS).eq('id', id).maybeSingle(),
+    );
+    if (!row) throw new StoreError('claim dispute missing after insert');
+    return asClaimDispute(row);
+  }
+
+  async listUserDisputes(userId: string): Promise<ClaimDisputeRecord[]> {
+    const rows = await this.rows(
+      this.client
+        .from(TABLES.claim_disputes)
+        .select(DISPUTE_COLUMNS)
+        .eq('challenger_user_id', userId)
+        .order('created_at', { ascending: false }),
+    );
+    return rows.map(asClaimDispute);
+  }
+
+  async listClaimDisputes(status?: ClaimDisputeStatus): Promise<ClaimDisputeRecord[]> {
+    let query = this.client
+      .from(TABLES.claim_disputes)
+      .select(DISPUTE_COLUMNS)
+      .order('created_at', { ascending: false });
+    if (status) query = query.eq('status', status);
+    const rows = await this.rows(query);
+    return rows.map(asClaimDispute);
+  }
+
+  async resolveClaimDispute(
+    disputeId: string,
+    action: 'approve' | 'reject',
+    adminId: string,
+  ): Promise<ClaimDisputeRecord> {
+    if (typeof this.client.rpc !== 'function') {
+      throw new StoreError('supabase rpc unavailable');
+    }
+    const result = await this.client.rpc('resolve_claim_dispute', {
+      p_dispute_id: disputeId,
+      p_action: action,
+      p_admin_id: adminId,
+    });
+    if (result.error) {
+      const msg = result.error.message || 'resolve_claim_dispute failed';
+      if (/dispute_not_found/i.test(msg)) throw new StoreError('dispute not found', 'not_found');
+      if (/dispute_already_resolved/i.test(msg)) {
+        throw new StoreError('dispute already resolved', 'dispute_already_resolved');
+      }
+      console.error(msg);
+      throw new StoreError(msg);
+    }
+    if (!isRecord(result.data)) throw new StoreError('unexpected resolve_claim_dispute response');
+    return asClaimDispute(result.data);
   }
 
   private async replaceGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<void> {
@@ -338,6 +524,16 @@ function asRole(value: unknown): AppRole {
   throw new StoreError('invalid role');
 }
 
+function asVerifiedVia(value: unknown): ClaimVerificationSource {
+  if (value === 'db' || value === 'live_cricclubs' || value === 'admin_transfer') return value;
+  throw new StoreError('invalid verified_via');
+}
+
+function asDisputeStatus(value: unknown): ClaimDisputeStatus {
+  if (value === 'open' || value === 'approved' || value === 'rejected') return value;
+  throw new StoreError('invalid dispute status');
+}
+
 function asLeague(row: Record<string, unknown>): League {
   const ccCode = requiredString(row, 'cc_code');
   return {
@@ -350,11 +546,13 @@ function asLeague(row: Record<string, unknown>): League {
 }
 
 function asTeam(row: Record<string, unknown>): TeamRecord {
+  const ccTeamId = optionalText(row.cc_team_id);
   return {
     id: requiredString(row, 'id'),
     league_id: requiredString(row, 'league_id'),
     name: requiredString(row, 'canonical_name'),
     logo: optionalText(row.logo_url),
+    ...(ccTeamId ? { cc_team_id: ccTeamId } : {}),
   };
 }
 
@@ -436,6 +634,44 @@ function asFplProfile(row: Record<string, unknown>): FplProfile {
   };
 }
 
+function asPlayerClaim(row: Record<string, unknown>): PlayerClaimRecord {
+  const created = asTimestamp(row.created_at);
+  const updated = asTimestamp(row.updated_at);
+  return {
+    id: requiredString(row, 'id'),
+    user_id: requiredString(row, 'user_id'),
+    cricclubs_player_id: requiredString(row, 'cricclubs_player_id'),
+    player_url: requiredString(row, 'player_url'),
+    player_name: nullableString(row.player_name),
+    league_id: requiredString(row, 'league_id'),
+    team_id: requiredString(row, 'team_id'),
+    verified_via: asVerifiedVia(row.verified_via),
+    created_at: created ?? updated ?? new Date(0).toISOString(),
+    updated_at: updated ?? created ?? new Date(0).toISOString(),
+  };
+}
+
+function asClaimDispute(row: Record<string, unknown>): ClaimDisputeRecord {
+  const created = asTimestamp(row.created_at);
+  const updated = asTimestamp(row.updated_at);
+  return {
+    id: requiredString(row, 'id'),
+    cricclubs_player_id: requiredString(row, 'cricclubs_player_id'),
+    player_url: requiredString(row, 'player_url'),
+    player_name: nullableString(row.player_name),
+    league_id: requiredString(row, 'league_id'),
+    team_id: requiredString(row, 'team_id'),
+    existing_holder_user_id: requiredString(row, 'existing_holder_user_id'),
+    challenger_user_id: requiredString(row, 'challenger_user_id'),
+    note: nullableString(row.note),
+    status: asDisputeStatus(row.status),
+    resolved_by: nullableString(row.resolved_by),
+    resolved_at: asTimestamp(row.resolved_at),
+    created_at: created ?? updated ?? new Date(0).toISOString(),
+    updated_at: updated ?? created ?? new Date(0).toISOString(),
+  };
+}
+
 function requiredInt(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) throw new StoreError('invalid integer');
   return value;
@@ -448,8 +684,10 @@ function asIntList(value: unknown): number[] {
 
 function toUser(row: Record<string, unknown>, grantRows: Record<string, unknown>[]): UserRecord {
   const grants = grantRows.map(asGrant);
+  const email = optionalText(row.email);
   return {
     id: requiredString(row, 'id'),
+    ...(email ? { email } : {}),
     status: asStatus(row.status),
     role: asRole(row.role),
     grants,

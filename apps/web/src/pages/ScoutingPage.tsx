@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { api as defaultApi, type Api } from '../api/client'
 import type { Dossier, League, Me, TeamSummary } from '../api/types'
 import { ComingSoon } from '../components/ComingSoon'
@@ -191,7 +191,20 @@ function CricketScouting({ api = defaultApi, me: meProp, onSignOut, onAccountCha
                 <div className="dock-face"><TeamBadge name={dossier.team.name} logo={dossier.team.logo} /></div>
                 <div className="dock-id">
                   <div className="dock-name" title={dossier.team.name}>{dossier.team.name}</div>
-                  <div className="dock-sub">{dossier.view === 'self' ? 'My Team' : dossier.view === 'anonymous' ? 'Guest' : 'Opponent'} · {dossier.period.label} · {dossier.match_count} matches</div>
+                  <div className="dock-sub">
+                    {dossier.view === 'self' ? 'My Team' : dossier.view === 'anonymous' ? 'Guest' : 'Opponent'} · {dossier.period.label} · {dossier.match_count} matches
+                    {dossier.view !== 'self' ? (
+                      <>
+                        {' · '}
+                        <Link
+                          to={`/cricket/requests?league=${encodeURIComponent(dossier.team.league_id)}&team=${encodeURIComponent(dossier.team.id)}`}
+                          className="dock-claim-link"
+                        >
+                          Claim team
+                        </Link>
+                      </>
+                    ) : null}
+                  </div>
                   <div className="scan-when">{dossier.scan_line}</div>
                 </div>
                 <div className="dock-period">

@@ -10,11 +10,12 @@ import { sanitizeDossier } from './dossier/sanitize.ts';
 import { parseCorsOrigins, resolveEnv } from './env.ts';
 import type { FplClient } from './fpl/client.ts';
 import { parseNewLeague, publicLeague } from './leagues/input.ts';
+import { createCricketClaimRoutes } from './routes/cricket-claims.ts';
 import { createFplRoutes } from './routes/fpl.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { isValidPeriod, orderPeriods } from './store/periods.ts';
 import { StoreError } from './store/types.ts';
-import type { AccessClaims, AppStatus, DossierView, RequestPatch, TeamRecord, TeamView, UserRecord } from './types.ts';
+import type { AccessClaims, AppStatus, ClaimDisputeRecord, ClaimDisputeStatus, DossierView, RequestPatch, TeamRecord, TeamView, UserRecord } from './types.ts';
 
 const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const CORS_ALLOW_HEADERS = ['Authorization', 'Content-Type', 'If-None-Match'];
@@ -39,7 +40,7 @@ const MAX_REQUEST_TEXT = 200;
 
 type AppContext = Context<AppEnv>;
 
-export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
+export function createApp(deps?: AppDeps & { fpl?: FplClient; cricketFetch?: typeof fetch }): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   // Browsers omit Authorization on preflight, so CORS answers OPTIONS before auth.
@@ -307,6 +308,74 @@ export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
   });
 
   app.route('/api/fpl', createFplRoutes(deps?.fpl));
+  app.route('/api/cricket', createCricketClaimRoutes(deps?.cricketFetch));
+
+  app.get('/api/admin/escalations', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const status = c.req.query('status');
+    if (status !== undefined && status !== 'open' && status !== 'approved' && status !== 'rejected') {
+      return jsonError(c, 400, 'invalid_status');
+    }
+    try {
+      const store = c.get('store');
+      const [disputes, leagues, users] = await Promise.all([
+        store.listClaimDisputes(status as ClaimDisputeStatus | undefined),
+        store.listLeagues(),
+        store.listUsers(),
+      ]);
+      const leagueNames = new Map(leagues.map((l) => [l.id, l.name]));
+      const userEmails = new Map(users.map((u) => [u.id, u.email ?? u.id]));
+      const teamIds = [...new Set(disputes.map((d) => d.team_id))];
+      const teamNames = new Map<string, string>();
+      await Promise.all(
+        teamIds.map(async (teamId) => {
+          const team = await store.getTeam(teamId);
+          if (team) teamNames.set(teamId, team.name);
+        }),
+      );
+      return c.json({
+        escalations: disputes.map((item) => publicEscalation(item, leagueNames, teamNames, userEmails)),
+      });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.post('/api/admin/escalations/:disputeId/resolve', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const body = await readObject(c);
+    if (body instanceof Response) return body;
+    const unknown = Object.keys(body).filter((key) => key !== 'action');
+    if (unknown.length > 0) return jsonError(c, 400, 'forbidden_field', { fields: unknown });
+    const action = body.action;
+    if (action !== 'approve' && action !== 'reject') {
+      return jsonError(c, 400, 'invalid_action');
+    }
+    try {
+      const store = c.get('store');
+      const resolved = await store.resolveClaimDispute(c.req.param('disputeId'), action, claims.sub);
+      const [leagues, team, holder, challenger] = await Promise.all([
+        store.listLeagues(),
+        store.getTeam(resolved.team_id),
+        store.getUser(resolved.existing_holder_user_id),
+        store.getUser(resolved.challenger_user_id),
+      ]);
+      const leagueNames = new Map(leagues.map((l) => [l.id, l.name]));
+      const teamNames = new Map<string, string>(team ? [[team.id, team.name]] : []);
+      const userEmails = new Map<string, string>([
+        [resolved.existing_holder_user_id, holder?.email ?? resolved.existing_holder_user_id],
+        [resolved.challenger_user_id, challenger?.email ?? resolved.challenger_user_id],
+      ]);
+      return c.json({
+        escalation: publicEscalation(resolved, leagueNames, teamNames, userEmails),
+      });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
 
   app.put('/api/admin/users/:userId/grants', async (c) => {
     const claims = admin(c);
@@ -422,6 +491,22 @@ function annotateTeam(claims: AccessClaims | undefined, team: TeamRecord): Annot
   };
 }
 
+
+function publicEscalation(
+  dispute: ClaimDisputeRecord,
+  leagueNames: Map<string, string>,
+  teamNames: Map<string, string>,
+  userEmails: Map<string, string>,
+) {
+  return {
+    ...dispute,
+    league_name: leagueNames.get(dispute.league_id) ?? '',
+    team_name: teamNames.get(dispute.team_id) ?? '',
+    existing_holder_email: userEmails.get(dispute.existing_holder_user_id) ?? dispute.existing_holder_user_id,
+    challenger_email: userEmails.get(dispute.challenger_user_id) ?? dispute.challenger_user_id,
+  };
+}
+
 function publicUser(user: UserRecord) {
   return {
     id: user.id,
@@ -499,6 +584,7 @@ function storeFailure(c: AppContext, err: unknown): Response {
   if (err instanceof StoreError && err.code === 'not_found') return jsonError(c, 404, 'not_found');
   if (err instanceof StoreError && err.code === 'not_pending') return jsonError(c, 403, 'not_pending');
   if (err instanceof StoreError && err.code === 'league_exists') return jsonError(c, 409, 'league_exists');
+  if (err instanceof StoreError && err.code === 'dispute_already_resolved') return jsonError(c, 409, 'dispute_already_resolved');
   console.error(err);
   return jsonError(c, 500, 'store_error');
 }

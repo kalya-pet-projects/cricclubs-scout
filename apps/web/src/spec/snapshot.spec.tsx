@@ -163,6 +163,11 @@ describe('snapshot dossier contract', () => {
       async adminCreateLeague() {
         return { id: 'lg-ddcl', name: 'DDCL', code: 'DDCL', cc_code: 'DDCL', cc_league_id: '1' }
       },
+      async getCricketClaims() { return { claims: [], disputes: [] } },
+      async claimTeam() { throw new Error('unused') },
+      async reportFakeClaim() { throw new Error('unused') },
+      async adminListEscalations() { return [] },
+      async adminResolveEscalation() { throw new Error('unused') },
     }
     render(
       <MemoryRouter>

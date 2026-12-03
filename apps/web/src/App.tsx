@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/AuthContext'
 import { AdminPage } from './pages/AdminPage'
+import { CricketRequestsPage } from './pages/CricketRequestsPage'
 import { AuthPage } from './pages/AuthPage'
 import { RevokedPage } from './pages/PendingPage'
 import { FplPage } from './pages/FplPage'
@@ -27,6 +28,7 @@ export function App() {
       <Routes>
         <Route path="/signin" element={<AuthPage />} />
         {me ? <Route path="/admin" element={<AdminPage me={me} onChanged={() => { void auth.refreshMe() }} onSignOut={onSignOut} onAccountChange={onAccountChange} />} /> : null}
+        <Route path="/cricket/requests" element={<CricketRequestsPage me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} />} />
         <Route path="/fpl" element={<FplPage me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} />} />
         <Route path="/fantasy/premier-league" element={<FplPage me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} />} />
         <Route path="*" element={<ScoutingPage me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} />} />
