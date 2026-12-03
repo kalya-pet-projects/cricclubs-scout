@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api as defaultApi, type Api } from '../api/client'
 import type { Me } from '../api/types'
+import { AppFooter } from '../components/brand'
 import { Brand } from '../components/ui'
 
 export function PendingPage({ api = defaultApi, me, onSaved, onSignOut }: { api?: Api; me: Me; onSaved?: (me: Me) => void; onSignOut?: () => void }) {
@@ -32,7 +33,7 @@ export function PendingPage({ api = defaultApi, me, onSaved, onSignOut }: { api?
   }
 
   return (
-    <>
+    <div className="plain-page">
       <div className="sticky" id="bar"><Brand league="Pending approval" /></div>
       <main>
         <section className="card">
@@ -59,14 +60,14 @@ export function PendingPage({ api = defaultApi, me, onSaved, onSignOut }: { api?
           <button type="button" className="ghost" onClick={() => onSignOut?.()}>Sign out</button>
         </section>
       </main>
-      <footer>© 2026 Cric Scout</footer>
-    </>
+      <AppFooter />
+    </div>
   )
 }
 
 export function RevokedPage({ me, onSignOut }: { me: Me; onSignOut?: () => void }) {
   return (
-    <>
+    <div className="plain-page">
       <div className="sticky" id="bar"><Brand league="Access revoked" /></div>
       <main>
         <section className="card">
@@ -76,7 +77,7 @@ export function RevokedPage({ me, onSignOut }: { me: Me; onSignOut?: () => void 
           <button type="button" className="ghost" onClick={() => onSignOut?.()}>Sign out</button>
         </section>
       </main>
-      <footer>© 2026 Cric Scout</footer>
-    </>
+      <AppFooter />
+    </div>
   )
 }

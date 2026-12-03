@@ -229,7 +229,6 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
         </section> : null}
         </div> : null}
       </main>
-      <footer>© 2026 Cric Scout</footer>
     </Shell>
   )
 

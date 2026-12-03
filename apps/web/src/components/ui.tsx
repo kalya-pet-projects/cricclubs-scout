@@ -78,12 +78,4 @@ export function CupBadge({ label }: { label: 'Gold Cup' | 'Silver Cup' }) {
   return <span className={`cup ${label === 'Gold Cup' ? 'gold' : 'silver'}`}>{label}</span>
 }
 
-export function Brand({ league, compact = false }: { league?: string; compact?: boolean }) {
-  return (
-    <div className="brand">
-      <span className="ball" aria-hidden="true" />
-      <span className="logo">CRIC<b>SCOUT</b></span>
-      {compact ? null : league ? <span className="lgname">{league}</span> : <span className="lgname">Opponent scouting</span>}
-    </div>
-  )
-}
+export { Brand } from './brand'

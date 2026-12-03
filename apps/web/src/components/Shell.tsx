@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { canAccessAdmin } from '../lib/access'
+import { FANTASY_LEAGUES, SPORTS_LEAGUES, type LeagueNavItem } from '../lib/sports'
+import { AppFooter, TrophyMark, Wordmark } from './brand'
 import { Brand } from './ui'
 
 const RAIL_KEY = 'cric-scout-rail'
@@ -40,6 +42,8 @@ export function Shell({
   const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => sessionStorage.getItem(RAIL_KEY) === '1')
+  const [sportsOpen, setSportsOpen] = useState(true)
+  const [fantasyOpen, setFantasyOpen] = useState(true)
 
   useEffect(() => {
     if (desktop) setMobileOpen(false)
@@ -96,7 +100,9 @@ export function Shell({
   const params = new URLSearchParams(location.search)
   const leaguesOn = onAdmin && (params.get('tab') === 'leagues' || location.hash === '#leagues')
   const usersOn = onAdmin && !leaguesOn
-  const scoutingOn = !onAdmin
+  const rail = desktop && collapsed
+  const showSports = rail || sportsOpen
+  const showFantasy = rail || fantasyOpen
   const drawerOpen = !desktop && mobileOpen
   const menuLabel = desktop ? (collapsed ? 'Expand navigation' : 'Collapse navigation') : 'Menu'
   const name = me?.requested_name?.trim() || me?.email || ''
@@ -113,22 +119,29 @@ export function Shell({
         aria-hidden={desktop || drawerOpen ? undefined : true}
       >
         <div className="side-head">
-          <span className="nav-mark side-mark" aria-hidden="true">C</span>
-          <span className="logo side-word">CRIC<b>SCOUT</b></span>
+          <Link to="/" className="side-brand" onClick={dismiss}>
+            <TrophyMark />
+            <Wordmark className="side-word" />
+          </Link>
           {desktop ? null : (
             <button type="button" className="side-close" aria-label="Close menu" onClick={dismiss}>×</button>
           )}
         </div>
         <div className="side-scroll">
-          <Link
-            to="/"
-            className={scoutingOn ? 'nav-link on' : 'nav-link'}
-            aria-current={scoutingOn ? 'page' : undefined}
-            onClick={dismiss}
-          >
-            <span className="nav-mark" aria-hidden="true">S</span>
-            <span className="nav-text">Scouting</span>
-          </Link>
+          <section className="side-group" aria-label="Sports Leagues">
+            <button type="button" className="side-toggle" aria-expanded={sportsOpen} onClick={() => setSportsOpen(open => !open)}>
+              <span className="nav-text">Sports Leagues</span>
+              <span className="chev" aria-hidden="true">{sportsOpen ? '▾' : '▸'}</span>
+            </button>
+            {showSports ? <div className="side-items">{SPORTS_LEAGUES.map(item => sportLink(item, sportOn(item, onAdmin, location.pathname), dismiss))}</div> : null}
+          </section>
+          <section className="side-group" aria-label="Fantasy Leagues">
+            <button type="button" className="side-toggle" aria-expanded={fantasyOpen} onClick={() => setFantasyOpen(open => !open)}>
+              <span className="nav-text">Fantasy Leagues</span>
+              <span className="chev" aria-hidden="true">{fantasyOpen ? '▾' : '▸'}</span>
+            </button>
+            {showFantasy ? <div className="side-items">{FANTASY_LEAGUES.map(item => sportLink(item, sportOn(item, onAdmin, location.pathname), dismiss))}</div> : null}
+          </section>
           {admin ? (
             <>
               <p className="side-label">Admin</p>
@@ -193,7 +206,29 @@ export function Shell({
           {picks ? <div className="bar-picks">{picks}</div> : null}
         </div>
         {children}
+        <AppFooter />
       </div>
     </div>
+  )
+}
+
+function sportOn(item: LeagueNavItem, onAdmin: boolean, pathname: string): boolean {
+  if (onAdmin) return false
+  return pathname === item.href
+}
+
+function sportLink(item: LeagueNavItem, on: boolean, onNavigate: () => void) {
+  return (
+    <Link
+      key={item.id}
+      to={item.href}
+      className={on ? 'nav-link on' : 'nav-link'}
+      aria-current={on ? 'page' : undefined}
+      onClick={onNavigate}
+    >
+      <span className="nav-mark" aria-hidden="true">{item.mark}</span>
+      <span className="nav-text">{item.label}</span>
+      {item.soon ? <span className="soon-pill">Soon</span> : null}
+    </Link>
   )
 }
