@@ -44,6 +44,17 @@ export interface DossierPayload {
 export interface League {
   id: string;
   name: string;
+  /** Short code. Same value as `cc_code` when the row has one. */
+  code?: string;
+  cc_code?: string;
+  cc_league_id?: string | null;
+}
+
+/** Admin create. `cc_code` is the normalized short code. `cc_league_id` is the club id or slug. */
+export interface NewLeague {
+  name: string;
+  cc_code: string;
+  cc_league_id: string;
 }
 
 export interface TeamRecord {

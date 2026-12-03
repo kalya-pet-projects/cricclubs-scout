@@ -8,6 +8,7 @@ import type { TokenVerifier } from './auth/jwt.ts';
 import { DOSSIER_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
 import { sanitizeDossier } from './dossier/sanitize.ts';
 import { parseCorsOrigins, resolveEnv, type ApiEnv } from './env.ts';
+import { parseNewLeague, publicLeague } from './leagues/input.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { isValidPeriod, orderPeriods } from './store/periods.ts';
 import { StoreError, type AppStore } from './store/types.ts';
@@ -148,11 +149,11 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     try {
       const store = c.get('store');
       const leagues = await store.listLeagues();
-      if (claims.app_role === 'admin') return c.json({ leagues });
+      if (claims.app_role === 'admin') return c.json({ leagues: leagues.map(publicLeague) });
       const visible = [];
       for (const league of leagues) {
         const teams = await store.listTeams(league.id);
-        if (canAccessLeague(claims, league.id, teams)) visible.push(league);
+        if (canAccessLeague(claims, league.id, teams)) visible.push(publicLeague(league));
       }
       return c.json({ leagues: visible });
     } catch (err) {
@@ -280,6 +281,28 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     try {
       const user = await c.get('store').revokeUser(c.req.param('userId'));
       return c.json({ user: publicUser(user) });
+    } catch (err) {
+      return storeFailure(c, err);
+    }
+  });
+
+  app.post('/api/admin/leagues', async (c) => {
+    const claims = admin(c);
+    if (claims instanceof Response) return claims;
+    const body = await readObject(c);
+    if (body instanceof Response) return body;
+    let input: ReturnType<typeof parseNewLeague>;
+    try {
+      input = parseNewLeague(body);
+    } catch (err) {
+      if (err instanceof InputError) {
+        return jsonError(c, 400, err.code, err.fields.length ? { fields: err.fields } : undefined);
+      }
+      throw err;
+    }
+    try {
+      const league = await c.get('store').createLeague(input);
+      return c.json({ league: publicLeague(league) }, 201);
     } catch (err) {
       return storeFailure(c, err);
     }
@@ -421,10 +444,11 @@ async function readObject(c: AppContext): Promise<Record<string, unknown> | Resp
 function storeFailure(c: AppContext, err: unknown): Response {
   if (err instanceof StoreError && err.code === 'not_found') return jsonError(c, 404, 'not_found');
   if (err instanceof StoreError && err.code === 'not_pending') return jsonError(c, 403, 'not_pending');
+  if (err instanceof StoreError && err.code === 'league_exists') return jsonError(c, 409, 'league_exists');
   console.error(err);
   return jsonError(c, 500, 'store_error');
 }
 
-function jsonError(c: AppContext, status: 400 | 401 | 403 | 404 | 500, code: string, extra?: Record<string, unknown>): Response {
+function jsonError(c: AppContext, status: 400 | 401 | 403 | 404 | 409 | 500, code: string, extra?: Record<string, unknown>): Response {
   return c.json({ error: code, ...extra }, status);
 }

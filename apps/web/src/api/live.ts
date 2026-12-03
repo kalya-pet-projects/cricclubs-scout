@@ -18,6 +18,8 @@ import type {
   AdminLists,
   AdminUser,
   Api,
+  CreateLeagueBody,
+  CreatedLeague,
   Dossier,
   Grant,
   GrantInput,
@@ -141,6 +143,22 @@ export function createLiveApi(options: LiveApiOptions = {}): Api {
       const raw = await request<unknown>(`/api/admin/users/${encodeURIComponent(userId)}/revoke`, { method: 'POST' })
       return normalizeMe(unwrapUser(raw))
     },
+    async adminCreateLeague(body) {
+      const raw = await request<unknown>('/api/admin/leagues', {
+        method: 'POST',
+        body: JSON.stringify(leagueEnvelope(body)),
+      })
+      return normalizeCreatedLeague(raw)
+    },
+  }
+}
+
+/** The only object `POST /api/admin/leagues` accepts for the canonical key set. */
+export function leagueEnvelope(body: CreateLeagueBody): CreateLeagueBody {
+  return {
+    name: body.name,
+    cc_code: body.cc_code,
+    cc_league_id: body.cc_league_id,
   }
 }
 
@@ -208,11 +226,27 @@ function normalizeLeague(raw: unknown): League {
   const seasons = Array.isArray(league.seasons)
     ? league.seasons.filter(isPeriod).map(period => ({ id: period.id, label: period.label }))
     : []
+  const code = text(league.cc_code) || text(league.code) || id
+  const club = text(league.cc_league_id)
   return {
     id,
     name: text(league.name) || id,
-    code: text(league.code) || id,
+    code,
+    cc_code: code,
+    cc_league_id: club || null,
     seasons: periodOptions(seasons),
+  }
+}
+
+function normalizeCreatedLeague(raw: unknown): CreatedLeague {
+  const record = isRecord(raw) && isRecord(raw.league) ? raw.league : isRecord(raw) ? raw : {}
+  const league = normalizeLeague(record)
+  return {
+    id: league.id,
+    name: league.name,
+    code: league.code,
+    cc_code: league.cc_code || league.code,
+    cc_league_id: league.cc_league_id || '',
   }
 }
 

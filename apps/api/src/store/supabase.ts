@@ -1,11 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { taggedTeamIds } from '../auth/grants.ts';
+import { conflictsWithLeague } from '../leagues/input.ts';
 import type {
   AppRole,
   AppStatus,
   DossierPayload,
   DossierSnapshot,
   League,
+  NewLeague,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -70,6 +72,32 @@ export class SupabaseStore implements AppStore {
   async listLeagues(): Promise<League[]> {
     const data = await this.rows(this.client.from(TABLES.leagues).select(LEAGUE_COLUMNS));
     return data.map(asLeague).sort(byName);
+  }
+
+  async createLeague(input: NewLeague): Promise<League> {
+    const existing = await this.rows(this.client.from(TABLES.leagues).select('cc_code,cc_league_id'));
+    if (existing.some((row) => conflictsWithLeague({
+      cc_code: typeof row.cc_code === 'string' ? row.cc_code : null,
+      cc_league_id: typeof row.cc_league_id === 'string' ? row.cc_league_id : null,
+    }, input))) {
+      throw new StoreError('league exists', 'league_exists');
+    }
+
+    const id = crypto.randomUUID();
+    await this.insertLeague({
+      id,
+      cc_code: input.cc_code,
+      cc_league_id: input.cc_league_id,
+      name: input.name,
+      rules: {},
+    });
+    return {
+      id,
+      name: input.name,
+      code: input.cc_code,
+      cc_code: input.cc_code,
+      cc_league_id: input.cc_league_id,
+    };
   }
 
   async listTeams(leagueId: string): Promise<TeamRecord[]> {
@@ -202,6 +230,17 @@ export class SupabaseStore implements AppStore {
     );
   }
 
+  private async insertLeague(row: Record<string, unknown>): Promise<void> {
+    const result = await this.client.from(TABLES.leagues).insert(row);
+    if (!result.error) return;
+    if (result.error.code === '23505' || /duplicate key/i.test(result.error.message)) {
+      throw new StoreError(result.error.message || 'league exists', 'league_exists');
+    }
+    const message = result.error.message || 'supabase request failed';
+    console.error(message);
+    throw new StoreError(message);
+  }
+
   private async requireUser(userId: string): Promise<UserRecord> {
     const user = await this.getUser(userId);
     if (!user) throw new StoreError('user not found', 'not_found');
@@ -257,7 +296,14 @@ function asRole(value: unknown): AppRole {
 }
 
 function asLeague(row: Record<string, unknown>): League {
-  return { id: requiredString(row, 'id'), name: requiredString(row, 'name') };
+  const ccCode = requiredString(row, 'cc_code');
+  return {
+    id: requiredString(row, 'id'),
+    name: requiredString(row, 'name'),
+    code: ccCode,
+    cc_code: ccCode,
+    cc_league_id: optionalText(row.cc_league_id),
+  };
 }
 
 function asTeam(row: Record<string, unknown>): TeamRecord {
@@ -337,6 +383,13 @@ function toUser(row: Record<string, unknown>, grantRows: Record<string, unknown>
     requested_league: nullableString(row.requested_league),
     requested_team: nullableString(row.requested_team),
   };
+}
+
+function optionalText(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new StoreError('invalid text column');
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 function nullableString(value: unknown): string | null {

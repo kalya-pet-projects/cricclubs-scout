@@ -13,6 +13,7 @@ interface Harness {
   db: Record<string, Row[]>;
   calls: Call[];
   fault: { message: string; code?: string } | null;
+  insertFault: { message: string; code?: string } | null;
 }
 
 const USER_COLUMNS =
@@ -159,6 +160,11 @@ class FakeQuery implements DbQuery {
     }
     const table = this.harness.db[this.table] ?? (this.harness.db[this.table] = []);
     if (this.op === 'insert') {
+      if (this.harness.insertFault) {
+        const error: { message: string; code?: string } = { message: this.harness.insertFault.message };
+        if (this.harness.insertFault.code) error.code = this.harness.insertFault.code;
+        return { data: null, error };
+      }
       const rows = Array.isArray(this.insertValue) ? (this.insertValue as Row[]) : [this.insertValue as Row];
       for (const row of rows) table.push(structuredClone(row));
       if (this.table === 'admin_grants') {
@@ -206,7 +212,7 @@ class FakeQuery implements DbQuery {
 }
 
 function harness(db: Record<string, Row[]> = {}): Harness {
-  return { db, calls: [], fault: null };
+  return { db, calls: [], fault: null, insertFault: null };
 }
 
 function clientFor(state: Harness): DbClient {
@@ -572,8 +578,8 @@ test('listLeagues, listTeams, and getTeam map canonical_name to the API team nam
   });
   const store = storeFor(state);
   assert.deepEqual(await store.listLeagues(), [
-    { id: 'league-a', name: 'Alpha' },
-    { id: 'league-b', name: 'Bravo' },
+    { id: 'league-a', name: 'Alpha', code: 'a', cc_code: 'a', cc_league_id: '100' },
+    { id: 'league-b', name: 'Bravo', code: 'b', cc_code: 'b', cc_league_id: null },
   ]);
   assert.deepEqual(await store.listTeams('league-a'), [
     { id: 'team-a', league_id: 'league-a', name: 'Alpha' },
@@ -707,6 +713,60 @@ test('listPeriods reads distinct team_scouting_snapshots periods for one view', 
   assert.deepEqual(reads[0]?.[2]?.args, ['team_id', 'team-1']);
   assert.deepEqual(reads[0]?.[3]?.args, ['view', 'opponent']);
   assert.deepEqual(reads[1]?.[3]?.args, ['view', 'self']);
+  assertSchema(state.calls);
+});
+
+test('createLeague inserts canonical columns and rejects duplicates before insert', async () => {
+  const state = harness({
+    leagues: [
+      { id: 'league-b', cc_code: 'ddcl', cc_league_id: '1234', name: 'Existing', rules: {} },
+    ],
+  });
+  const store = storeFor(state);
+
+  await assert.rejects(
+    () => store.createLeague({ name: 'Again', cc_code: 'DDCL', cc_league_id: '9999' }),
+    (err: unknown) => err instanceof StoreError && err.code === 'league_exists',
+  );
+  await assert.rejects(
+    () => store.createLeague({ name: 'Same club', cc_code: 'NACL', cc_league_id: '1234' }),
+    (err: unknown) => err instanceof StoreError && err.code === 'league_exists',
+  );
+  assert.equal(state.calls.some((call) => call.method === 'insert'), false);
+
+  const created = await store.createLeague({ name: 'Northern Academy', cc_code: 'NACL', cc_league_id: '555' });
+  assert.equal(created.name, 'Northern Academy');
+  assert.equal(created.code, 'NACL');
+  assert.equal(created.cc_code, 'NACL');
+  assert.equal(created.cc_league_id, '555');
+  assert.match(created.id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+  const insert = state.calls.find((call) => call.method === 'insert');
+  assert.deepEqual(insert?.args[0], {
+    id: created.id,
+    cc_code: 'NACL',
+    cc_league_id: '555',
+    name: 'Northern Academy',
+    rules: {},
+  });
+  const lookup = groups(state.calls).find((group) => group[1]?.method === 'select' && group[1]?.args[0] === 'cc_code,cc_league_id');
+  assert.equal(lookup?.[0]?.args[0], 'leagues');
+  assert.equal(state.db.leagues?.length, 2);
+  assertSchema(state.calls);
+});
+
+test('createLeague maps a unique violation to league_exists', async () => {
+  const state = harness({ leagues: [] });
+  state.insertFault = {
+    message: 'duplicate key value violates unique constraint "leagues_cc_code_key"',
+    code: '23505',
+  };
+  const store = storeFor(state);
+  await assert.rejects(
+    () => store.createLeague({ name: 'DDCL', cc_code: 'DDCL', cc_league_id: '1' }),
+    (err: unknown) => err instanceof StoreError && err.code === 'league_exists',
+  );
+  assert.equal(state.db.leagues?.length ?? 0, 0);
+  assert.equal(state.calls.some((call) => call.method === 'insert'), true);
   assertSchema(state.calls);
 });
 

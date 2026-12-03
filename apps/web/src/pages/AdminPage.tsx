@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { api as defaultApi, type Api } from '../api/client'
-import type { AdminLists, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
+import { ApiError, api as defaultApi, type Api } from '../api/client'
+import type { AdminLists, CreatedLeague, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
 import { Shell } from '../components/Shell'
 import { canAccessAdmin } from '../lib/access'
 
@@ -95,7 +95,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
       {error ? <div className="msg" role="alert">{error}</div> : null}
       <main>
         {message ? <p className="ok">{message}</p> : null}
-        {showLeagues ? <LeaguesPanel leagues={leagues} ready={lists !== null} /> : null}
+        {showLeagues ? <LeaguesPanel api={api} leagues={leagues} ready={lists !== null} onLeagues={setLeagues} /> : null}
         {!showLeagues && !lists ? <section className="card"><p className="note">Loading the queue…</p></section> : null}
         {!showLeagues && lists ? <div id="users">
         {lists ? <section className="card">
@@ -241,28 +241,201 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
   }
 }
 
-function LeaguesPanel({ leagues, ready }: { leagues: League[]; ready: boolean }) {
+function LeaguesPanel({
+  api,
+  leagues,
+  ready,
+  onLeagues,
+}: {
+  api: Api
+  leagues: League[]
+  ready: boolean
+  onLeagues: (next: League[]) => void
+}) {
   return (
     <section className="card" id="leagues">
       <div className="ch"><span className="ic" aria-hidden="true">🏆</span><h2>Leagues</h2></div>
-      {!ready ? <p className="note">Loading leagues…</p> : null}
+      {!ready ? <p className="note">Loading leagues…</p> : <AddLeagueForm api={api} leagues={leagues} onLeagues={onLeagues} />}
       {ready && leagues.length === 0 ? <p className="note">No leagues yet.</p> : null}
-      {ready && leagues.length > 0 ? (
-        <ul className="league-list">
-          {leagues.map(league => (
-            <li key={league.id}>
-              <b>{league.name}</b>
-              <span className="code">{league.code}</span>
-              {league.seasons.length ? (
-                <span className="seasons">{league.seasons.map(season => season.label).join(' · ')}</span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {ready ? <p className="note">Adding a league is coming next. This list is read-only for now.</p> : null}
+      {ready && leagues.length > 0 ? <LeagueTable leagues={leagues} /> : null}
     </section>
   )
+}
+
+function LeagueTable({ leagues }: { leagues: League[] }) {
+  return (
+    <div className="league-table-wrap">
+      <table className="league-table">
+        <caption className="sr">League catalog</caption>
+        <thead>
+          <tr>
+            <th>League</th>
+            <th>Code</th>
+            <th>CricClubs ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {leagues.map(league => (
+            <tr key={league.id}>
+              <td>
+                <b>{league.name}</b>
+                {league.seasons.length ? (
+                  <span className="seasons">{league.seasons.map(season => season.label).join(' · ')}</span>
+                ) : null}
+              </td>
+              <td>{league.cc_code || league.code}</td>
+              <td>{league.cc_league_id || '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function AddLeagueForm({
+  api,
+  leagues,
+  onLeagues,
+}: {
+  api: Api
+  leagues: League[]
+  onLeagues: (next: League[]) => void
+}) {
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [club, setClub] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const trimmedName = name.trim()
+    const trimmedCode = code.trim()
+    const trimmedClub = club.trim()
+    const problem = leagueProblem(trimmedName, trimmedCode, trimmedClub)
+    if (problem) {
+      setNotice(null)
+      setError(problem)
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const created = await api.adminCreateLeague({
+        name: trimmedName,
+        cc_code: trimmedCode,
+        cc_league_id: trimmedClub,
+      })
+      let next = leagues
+      try {
+        next = await api.getLeagues()
+      } catch {
+        next = leagues
+      }
+      if (!next.some(league => league.id === created.id)) next = [...next, leagueFromCreated(created)]
+      onLeagues(next)
+      if (!mounted.current) return
+      setName('')
+      setCode('')
+      setClub('')
+      setNotice(`Added ${created.name}.`)
+    } catch (err) {
+      if (!mounted.current) return
+      setError(addLeagueError(err))
+    } finally {
+      if (mounted.current) setBusy(false)
+    }
+  }
+
+  return (
+    <form className="league-form" noValidate aria-label="Add league" onSubmit={event => { void onSubmit(event) }}>
+      <h3>Add a league</h3>
+      <label>
+        League name
+        <input
+          value={name}
+          onChange={event => { setName(event.target.value); setNotice(null) }}
+          placeholder="Dublin & Danville Cricket League"
+          autoComplete="off"
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Short code
+        <input
+          value={code}
+          onChange={event => { setCode(event.target.value); setNotice(null) }}
+          placeholder="DDCL"
+          autoComplete="off"
+          disabled={busy}
+          spellCheck={false}
+        />
+      </label>
+      <label>
+        CricClubs club ID or URL
+        <input
+          value={club}
+          onChange={event => { setClub(event.target.value); setNotice(null) }}
+          placeholder="https://cricclubs.com/DDCL or 1234"
+          autoComplete="off"
+          disabled={busy}
+          spellCheck={false}
+        />
+      </label>
+      {error ? <div className="msg" role="alert">{error}</div> : null}
+      {notice ? <p className="ok" role="status">{notice}</p> : null}
+      <button type="submit" className="btn" disabled={busy} aria-busy={busy}>
+        {busy ? 'Adding…' : 'Add league'}
+      </button>
+    </form>
+  )
+}
+
+function leagueProblem(name: string, code: string, club: string): string | null {
+  if (!name) return 'Enter a league name.'
+  if (name.length > 120) return 'League name must be 120 characters or fewer.'
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(code)) {
+    return 'Enter a short code using letters, numbers, hyphens, or underscores, up to 32 characters.'
+  }
+  if (!club) return 'Enter a CricClubs club ID or URL.'
+  return null
+}
+
+function leagueFromCreated(created: CreatedLeague): League {
+  return { ...created, seasons: [] }
+}
+
+function addLeagueError(err: unknown): string {
+  if (err instanceof ApiError) {
+    const code = errorCode(err.message)
+    if (err.status === 409 || code === 'league_exists') {
+      return 'A league with that short code or CricClubs ID already exists.'
+    }
+    if (err.status === 400 || code === 'invalid_field' || code === 'forbidden_field' || code === 'invalid_body') {
+      return 'Check the league name, short code, and CricClubs ID.'
+    }
+    if (err.status === 403) return 'Only an approved admin can add a league.'
+  }
+  return 'Could not add the league.'
+}
+
+function errorCode(message: string): string | null {
+  try {
+    const body = JSON.parse(message) as { error?: unknown }
+    return typeof body.error === 'string' ? body.error : null
+  } catch {
+    return null
+  }
 }
 
 function emptyGrant(): GrantInput {
