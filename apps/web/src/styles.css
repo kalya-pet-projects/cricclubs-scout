@@ -11,9 +11,9 @@
 .dock-sub{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .scan-when{margin-top:3px;font-size:11px;line-height:1.35;color:var(--mut)}
 .dock-period{grid-column:1 / -1}.dock-period select{width:100%;height:40px;font-size:14px}
-.page-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-width:100%;overflow-x:auto;padding:0 0 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none;box-sizing:border-box}
+.page-tabs{display:flex;flex-wrap:nowrap;gap:6px;min-width:0;max-width:100%;overflow-x:auto;padding:0 0 8px;-webkit-overflow-scrolling:touch;scrollbar-width:none;box-sizing:border-box}
 .page-tabs::-webkit-scrollbar{display:none}
-.page-tabs button{flex:none;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--mut);font:700 14px var(--body);white-space:nowrap;cursor:pointer}
+.page-tabs button{flex:none;flex-shrink:0;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--mut);font:700 14px var(--body);white-space:nowrap;cursor:pointer}
 .page-tabs button.on{background:var(--gold);color:#1b1300;border-color:transparent}
 .page-tabs button.locked{border-style:dashed}
 .page-tabs button .tab-lock{margin-left:6px}
