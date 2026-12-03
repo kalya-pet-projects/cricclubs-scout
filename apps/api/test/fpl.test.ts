@@ -12,7 +12,6 @@ import {
   effectiveOwnership,
   fixtureSwing,
   SCOUT_COHORT,
-  STANDINGS_PAGE_CAP,
   transferAndChipPlan,
   type PlayerMeta,
   type Squad,
@@ -461,7 +460,7 @@ function scoutRoutes(pageTwo = false): Record<string, unknown> {
     },
   };
   return {
-    '/api/leagues-classic/7/standings/': first,
+    '/api/leagues-classic/7/standings/?page_standings=1': first,
     '/api/leagues-classic/7/standings/?page_standings=2': {
       league: { id: 7, name: 'Office League' },
       standings: {
@@ -678,7 +677,7 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
 
 function largeLeagueRoutes(entry: unknown, hasNext = true) {
   return {
-    '/api/leagues-classic/77/standings/': {
+    '/api/leagues-classic/77/standings/?page_standings=1': {
       league: { id: 77, name: 'Ipswich Town' },
       standings: {
         has_next: hasNext,
@@ -856,8 +855,28 @@ test('league size uses a finished standings list and omits a truncated slice wit
   assert.equal(complete.body.league.league_size, 2);
 });
 
-test('scout includes a saved team that is outside the first standings page', async () => {
+test('scout ranks a saved team outside page 1 from entry without another standings page', async () => {
   const fpl = new ScriptedFpl(scoutRoutes(true));
+  fpl.routes['/api/entry/2/'] = {
+    id: 2,
+    name: 'B',
+    player_first_name: 'Bob',
+    player_last_name: '',
+    summary_overall_points: 40,
+    summary_event_points: 4,
+    leagues: {
+      classic: [{
+        id: 7,
+        name: 'Office League',
+        league_type: 'x',
+        entry_rank: 21,
+        entry_last_rank: 20,
+        rank_count: 40,
+        start_event: 1,
+      }],
+      h2h: [],
+    },
+  };
   const { app, store, token } = createFixture({ fpl });
   token('kunal', claims({ sub: 'user-1' }));
   await store.upsertFplProfile('user-1', {
@@ -868,16 +887,26 @@ test('scout includes a saved team that is outside the first standings page', asy
   });
   const res = await app.request('/api/fpl/leagues/7/scout', { headers: auth('kunal') });
   assert.equal(res.status, 200);
-  const body = await res.json() as { league: { manager_count: number }; standings: Array<{ entry_id: number; is_my_team: boolean; rank: number }> };
-  assert.equal(body.league.manager_count, 2);
+  const body = await res.json() as {
+    standings_page: number;
+    standings_has_next: boolean;
+    standings_page_size: number;
+    league: { manager_count: number };
+    standings: Array<{ entry_id: number; is_my_team: boolean; rank: number }>;
+  };
+  assert.equal(body.standings_page, 1);
+  assert.equal(body.standings_has_next, true);
+  assert.equal(body.standings_page_size, 50);
+  assert.equal(body.league.manager_count, 1);
   assert.equal(body.standings.find((row) => row.is_my_team)?.rank, 21);
-  assert.ok(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=2'));
+  assert.equal(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=2'), false);
+  assert.ok(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=1'));
   assert.ok(fpl.calls.includes('/api/entry/2/event/15/picks/'));
 });
 
 function ipswichRoutes(): Record<string, unknown> {
   return {
-    '/api/leagues-classic/12/standings/': {
+    '/api/leagues-classic/12/standings/?page_standings=1': {
       league: { id: 12, name: 'Ipswich Town' },
       standings: {
         has_next: false,
@@ -1053,6 +1082,313 @@ test('authenticated scout loads myTeamId 6981430 when it is outside league 12', 
   assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 502);
 });
 
+
+function standingResult(entry: number, name: string, manager: string, rank: number, total: number, eventTotal = 10) {
+  return {
+    entry,
+    entry_name: name,
+    player_name: manager,
+    rank,
+    last_rank: rank + 1,
+    event_total: eventTotal,
+    total,
+  };
+}
+
+test('scout loads only standings page 1 and reports pagination metadata', async () => {
+  const fpl = new ScriptedFpl({
+    '/api/leagues-classic/77/standings/?page_standings=1': {
+      league: { id: 77, name: 'Ipswich Town' },
+      standings: {
+        has_next: true,
+        results: [
+          standingResult(1, 'Leader', 'Ada', 1, 2000, 80),
+          standingResult(2, 'Second', 'Bea', 2, 1900, 70),
+        ],
+      },
+    },
+    '/api/leagues-classic/77/standings/?page_standings=2': {
+      league: { id: 77, name: 'Ipswich Town' },
+      standings: { has_next: true, results: [standingResult(51, 'Later', 'Cy', 51, 100)] },
+    },
+    '/api/leagues-classic/77/standings/?page_standings=3': {
+      league: { id: 77, name: 'Ipswich Town' },
+      standings: { has_next: true, results: [standingResult(101, 'Third', 'Dee', 101, 50)] },
+    },
+    '/api/leagues-classic/77/standings/?page_standings=4': {
+      league: { id: 77, name: 'Ipswich Town' },
+      standings: { has_next: false, results: [standingResult(151, 'Fourth', 'Eve', 151, 10)] },
+    },
+    '/api/bootstrap-static/': { teams: [], elements: [], events: [{ id: 13, is_current: true, is_next: false, finished: false }] },
+    '/api/fixtures/': [],
+  });
+  const { app } = createFixture({ fpl });
+  const res = await app.request('/api/fpl/leagues/77/scout');
+  assert.equal(res.status, 200);
+  const body = await res.json() as {
+    standings_page: number;
+    standings_has_next: boolean;
+    standings_page_size: number;
+    standings: Array<{ entry_id: number }>;
+    league: { manager_count: number };
+  };
+  assert.equal(body.standings_page, 1);
+  assert.equal(body.standings_has_next, true);
+  assert.equal(body.standings_page_size, 50);
+  assert.equal(body.league.manager_count, 2);
+  assert.deepEqual(body.standings.map((row) => row.entry_id), [1, 2]);
+  assert.deepEqual(
+    fpl.calls.filter((path) => path.includes('standings')),
+    ['/api/leagues-classic/77/standings/?page_standings=1'],
+  );
+});
+
+function officePageRoutes(): Record<string, unknown> {
+  return {
+    '/api/leagues-classic/7/standings/?page_standings=1': {
+      league: { id: 7, name: 'Office League' },
+      standings: {
+        has_next: true,
+        results: [
+          standingResult(1, 'A', 'Alice', 1, 1000, 10),
+          standingResult(2, 'B', 'Bob', 2, 900, 8),
+        ],
+      },
+    },
+    '/api/leagues-classic/7/standings/?page_standings=2': {
+      league: { id: 7, name: 'Office League' },
+      standings: {
+        has_next: false,
+        results: [standingResult(80, 'Deep FC', 'Dee Long', 80, 700, 4)],
+      },
+    },
+    '/api/bootstrap-static/': {
+      teams: [
+        { id: 1, short_name: 'ARS' },
+        { id: 2, short_name: 'MCI' },
+      ],
+      elements: [
+        { id: 101, web_name: 'Salah', team: 1, element_type: 3, form: '8.5', now_cost: 145 },
+        { id: 102, web_name: 'Haaland', team: 2, element_type: 4, form: '7.5', now_cost: 150 },
+        { id: 103, web_name: 'Palmer', team: 1, element_type: 3, form: '9.1', now_cost: 108 },
+      ],
+      events: [
+        { id: 15, is_current: true, is_next: false, finished: false },
+        { id: 16, is_current: false, is_next: true, finished: false },
+      ],
+    },
+    '/api/fixtures/': [
+      { event: 16, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 4 },
+    ],
+    '/api/entry/2/event/15/picks/': {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 2, is_captain: true, position: 1 },
+        { element: 103, multiplier: 1, is_captain: false, position: 2 },
+      ],
+    },
+    '/api/entry/2/history/': { chips: [] },
+    '/api/entry/1/event/15/picks/': { active_chip: null, picks: [{ element: 101, multiplier: 1, is_captain: true, position: 1 }] },
+    '/api/entry/1/history/': { chips: [] },
+    '/api/entry/80/': {
+      id: 80,
+      name: 'Deep FC',
+      player_first_name: 'Dee',
+      player_last_name: 'Long',
+      summary_overall_points: 700,
+      summary_event_points: 4,
+      leagues: {
+        classic: [{
+          id: 7,
+          name: 'Office League',
+          league_type: 'x',
+          entry_rank: 80,
+          entry_last_rank: 81,
+          rank_count: 120,
+          start_event: 1,
+        }],
+        h2h: [],
+      },
+    },
+    '/api/entry/80/event/15/picks/': {
+      active_chip: null,
+      picks: [{ element: 102, multiplier: 2, is_captain: true, position: 1 }],
+    },
+    '/api/entry/80/history/': { chips: [] },
+    '/api/entry/81/': {
+      id: 81,
+      name: 'Other League FC',
+      player_first_name: 'Otto',
+      player_last_name: 'Side',
+      summary_overall_points: 10,
+      leagues: {
+        classic: [{
+          id: 99,
+          name: 'Somewhere Else',
+          league_type: 'x',
+          entry_rank: 4,
+          entry_last_rank: 4,
+          rank_count: 10,
+          start_event: 1,
+        }],
+        h2h: [],
+      },
+    },
+  };
+}
+
+test('scout compares a rival who is outside standings page 1', async () => {
+  const fpl = new ScriptedFpl(officePageRoutes());
+  const { app, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  const res = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=80', { headers: auth('kunal') });
+  assert.equal(res.status, 200);
+  const body = await res.json() as {
+    standings: Array<{ entry_id: number }>;
+    rival_comparison: {
+      points_gap: number;
+      my_team: { entry_id: number };
+      rival_team: { entry_id: number; team_name: string; manager_name: string; rank: number; total_points: number };
+      shared_players: Array<{ name: string }>;
+      my_differentials: Array<{ name: string }>;
+      rival_differentials: Array<{ name: string }>;
+    };
+  };
+  assert.deepEqual(body.standings.map((row) => row.entry_id), [1, 2]);
+  assert.equal(body.rival_comparison.my_team.entry_id, 2);
+  assert.equal(body.rival_comparison.rival_team.entry_id, 80);
+  assert.equal(body.rival_comparison.rival_team.team_name, 'Deep FC');
+  assert.equal(body.rival_comparison.rival_team.manager_name, 'Dee Long');
+  assert.equal(body.rival_comparison.rival_team.rank, 80);
+  assert.equal(body.rival_comparison.rival_team.total_points, 700);
+  assert.equal(body.rival_comparison.points_gap, 200);
+  assert.deepEqual(body.rival_comparison.shared_players, []);
+  assert.deepEqual(body.rival_comparison.my_differentials.map((player) => player.name), ['Palmer', 'Salah']);
+  assert.deepEqual(body.rival_comparison.rival_differentials.map((player) => player.name), ['Haaland']);
+  assert.equal(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=2'), false);
+  assert.equal(fpl.calls.includes('/api/entry/80/'), true);
+  assert.equal(fpl.calls.includes('/api/entry/80/event/15/picks/'), true);
+  assert.equal(fpl.calls.includes('/api/entry/80/history/'), true);
+
+  const outsider = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=81', { headers: auth('kunal') });
+  assert.equal(outsider.status, 404);
+  assert.deepEqual(await outsider.json(), { error: 'rival_not_found' });
+
+  const missing = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=99', { headers: auth('kunal') });
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'rival_not_found' });
+
+  const beforeGuest = fpl.calls.length;
+  const guest = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=80');
+  assert.equal(guest.status, 200);
+  const guestBody = await guest.json() as { rival_comparison: null; standings: Array<{ entry_id: number }> };
+  assert.equal(guestBody.rival_comparison, null);
+  assert.equal(guestBody.standings.some((row) => row.entry_id === 80), false);
+  const guestCalls = fpl.calls.slice(beforeGuest);
+  assert.equal(guestCalls.includes('/api/leagues-classic/7/standings/?page_standings=2'), false);
+  assert.equal(guestCalls.includes('/api/entry/80/'), true);
+  assert.equal(guestCalls.filter((path) => path === '/api/entry/80/event/15/picks/').length, 1);
+  assert.equal(guestCalls.includes('/api/entry/80/history/'), true);
+});
+
+test('standings page returns one FPL page in the scout row shape', async () => {
+  const fpl = new ScriptedFpl(officePageRoutes());
+  const { app, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+
+  const first = await app.request('/api/fpl/leagues/7/standings');
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'public, max-age=300');
+  const firstBody = await first.json() as {
+    league_id: number;
+    page: number;
+    page_size: number;
+    has_next: boolean;
+    standings: Array<{ entry_id: number; gap_to_first: number | null; cushion_over_second: number; is_my_team: boolean; captain_name: string | null }>;
+  };
+  assert.equal(firstBody.league_id, 7);
+  assert.equal(firstBody.page, 1);
+  assert.equal(firstBody.page_size, 50);
+  assert.equal(firstBody.has_next, true);
+  assert.equal(firstBody.standings[0]?.entry_id, 1);
+  assert.equal(firstBody.standings[0]?.gap_to_first, 0);
+  assert.equal(firstBody.standings[0]?.cushion_over_second, 100);
+  assert.equal(firstBody.standings[1]?.gap_to_first, 100);
+  assert.equal(firstBody.standings[0]?.is_my_team, false);
+  assert.equal(firstBody.standings[0]?.captain_name, null);
+  assert.deepEqual(fpl.calls, ['/api/leagues-classic/7/standings/?page_standings=1']);
+
+  const second = await app.request('/api/fpl/leagues/7/standings?page=2', { headers: auth('kunal') });
+  assert.equal(second.status, 200);
+  const secondBody = await second.json() as {
+    league_id: number;
+    page: number;
+    page_size: number;
+    has_next: boolean;
+    standings: Array<{
+      entry_id: number;
+      team_name: string;
+      manager_name: string;
+      rank: number;
+      last_rank: number;
+      gw_points: number;
+      total_points: number;
+      gap_to_first: number | null;
+      cushion_over_second: number;
+      is_my_team: boolean;
+      captain_name: string | null;
+      active_chip: string | null;
+      chips_used: string[];
+      chips_remaining: string[];
+    }>;
+  };
+  assert.deepEqual(secondBody, {
+    league_id: 7,
+    page: 2,
+    page_size: 50,
+    has_next: false,
+    standings: [{
+      entry_id: 80,
+      team_name: 'Deep FC',
+      manager_name: 'Dee Long',
+      rank: 80,
+      last_rank: 81,
+      gw_points: 4,
+      total_points: 700,
+      gap_to_first: null,
+      cushion_over_second: 0,
+      is_my_team: false,
+      captain_name: null,
+      active_chip: null,
+      chips_used: [],
+      chips_remaining: [],
+    }],
+  });
+  assert.deepEqual(fpl.calls.slice(1), ['/api/leagues-classic/7/standings/?page_standings=2']);
+
+  const explicit = await app.request('/api/fpl/leagues/7/standings?page=1');
+  assert.equal(explicit.status, 200);
+  const badPage = await app.request('/api/fpl/leagues/7/standings?page=0');
+  assert.equal(badPage.status, 400);
+  assert.deepEqual(await badPage.json(), { error: 'invalid_page' });
+  const badText = await app.request('/api/fpl/leagues/7/standings?page=abc');
+  assert.equal(badText.status, 400);
+  assert.deepEqual(await badText.json(), { error: 'invalid_page' });
+  const badLeague = await app.request('/api/fpl/leagues/nope/standings?page=1');
+  assert.equal(badLeague.status, 400);
+  assert.deepEqual(await badLeague.json(), { error: 'invalid_league_id' });
+  const missing = await app.request('/api/fpl/leagues/8/standings');
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: 'not_found' });
+  const badToken = await app.request('/api/fpl/leagues/7/standings', { headers: auth('nope') });
+  assert.equal(badToken.status, 401);
+
+  fpl.routes['/api/leagues-classic/7/standings/?page_standings=1'] = new FplUnavailable('down', '/api/leagues-classic/7/standings/?page_standings=1');
+  const down = await app.request('/api/fpl/leagues/7/standings?page=1');
+  assert.equal(down.status, 502);
+  assert.deepEqual(await down.json(), { error: 'fpl_unavailable' });
+});
+
 const WIDE_PAGE_COUNT = 6;
 const WIDE_PAGE_SIZE = 50;
 
@@ -1176,14 +1512,10 @@ function wideLeagueRoutes(leagueId: number, leagueName: string, entry: WideEntry
         total: rank === 1 ? 2000 : 1800,
       });
     }
-    const body = {
+    routes[`/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`] = {
       league: { id: leagueId, name: leagueName },
       standings: { has_next: page < WIDE_PAGE_COUNT, results },
     };
-    const path = page === 1
-      ? `/api/leagues-classic/${leagueId}/standings/`
-      : `/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`;
-    routes[path] = body;
   }
   return routes;
 }
@@ -1207,13 +1539,10 @@ async function scoutWideLeague(leagueId: number, leagueName: string, entry: Wide
 
 function assertWideBudget(calls: readonly string[], leagueId: number, myTeamId: number, rivalId: number) {
   assert.equal(SCOUT_COHORT, 15);
-  assert.equal(STANDINGS_PAGE_CAP, 4);
-  assert.equal(calls.length, 41);
-  assert.ok(calls.length <= 45, `expected at most 45 subrequests, received ${calls.length}`);
-  for (let page = 2; page <= STANDINGS_PAGE_CAP; page += 1) {
-    assert.ok(calls.includes(`/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`));
-  }
-  for (let page = STANDINGS_PAGE_CAP + 1; page <= WIDE_PAGE_COUNT; page += 1) {
+  assert.equal(calls.length, 38);
+  assert.ok(calls.length <= 50, `expected at most 50 subrequests, received ${calls.length}`);
+  assert.ok(calls.includes(`/api/leagues-classic/${leagueId}/standings/?page_standings=1`));
+  for (let page = 2; page <= WIDE_PAGE_COUNT; page += 1) {
     assert.equal(calls.includes(`/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`), false);
   }
   assert.ok(calls.includes(`/api/entry/${myTeamId}/event/15/picks/`));
@@ -1248,7 +1577,7 @@ test('large non-member scout stays under the workers subrequest cap and still co
 
   assertWideBudget(calls, 12, 6981430, rivalId);
   assert.equal(body.league.my_team_id, 6981430);
-  assert.equal(body.league.manager_count, STANDINGS_PAGE_CAP * WIDE_PAGE_SIZE);
+  assert.equal(body.league.manager_count, WIDE_PAGE_SIZE);
   assert.equal(body.league.league_size, null);
   assert.equal(body.standings.some((row) => row.is_my_team), false);
   assert.equal(body.my_team.in_league, false);
@@ -1267,7 +1596,7 @@ test('large non-member scout stays under the workers subrequest cap and still co
   );
 });
 
-test('a member outside the top 200 keeps rank, gap, and a full rival comparison', async () => {
+test('a member outside page 1 keeps rank, gap, and a full rival comparison', async () => {
   const rivalRank = SCOUT_COHORT + 1;
   const cases = [
     { id: 16, name: 'League 16', rank: 314, rankCount: 12450, leagueType: 'x' },
@@ -1289,7 +1618,7 @@ test('a member outside the top 200 keeps rank, gap, and a full rival comparison'
     });
     const { body, calls, rivalId } = await scoutWideLeague(league.id, league.name, entry, rivalRank);
     assertWideBudget(calls, league.id, 9001, rivalId);
-    assert.equal(body.league.manager_count, STANDINGS_PAGE_CAP * WIDE_PAGE_SIZE);
+    assert.equal(body.league.manager_count, WIDE_PAGE_SIZE);
     assert.equal(body.league.league_size, league.rankCount);
     assert.equal(body.my_team.in_league, true);
     assert.equal(body.my_team.rank, league.rank);

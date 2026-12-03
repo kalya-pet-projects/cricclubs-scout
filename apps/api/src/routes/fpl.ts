@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../app-env.ts';
 import { FplHttpError, FplUnavailable, sharedFplClient, type FplClient } from '../fpl/client.ts';
-import { fetchScoutReport, parseEntry, profileResponse, type ScoutFailure, type ScoutReport } from '../fpl/scout.ts';
+import { fetchScoutReport, fetchStandingsPage, parseEntry, profileResponse, type ScoutFailure, type ScoutReport } from '../fpl/scout.ts';
 import { StoreError } from '../store/types.ts';
 import type { AccessClaims } from '../types.ts';
 
@@ -101,6 +101,17 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
     if (!result.ok) return jsonError(c, scoutStatus(result.error), scoutCode(result.error));
     c.header('Cache-Control', result.report.league.my_team_id == null ? SCOUT_PUBLIC_CACHE : SCOUT_PRIVATE_CACHE);
     return c.json(scoutPayload(result.report, tier));
+  });
+
+  routes.get('/leagues/:leagueId/standings', async (c) => {
+    const leagueId = queryInt(c.req.param('leagueId'));
+    if (typeof leagueId !== 'number') return jsonError(c, 400, 'invalid_league_id');
+    const pageQuery = queryInt(c.req.query('page'));
+    if (pageQuery === 'invalid') return jsonError(c, 400, 'invalid_page');
+    const result = await fetchStandingsPage(fpl, leagueId, pageQuery ?? 1);
+    if (!result.ok) return jsonError(c, result.error === 'not_found' ? 404 : 502, result.error);
+    c.header('Cache-Control', SCOUT_PUBLIC_CACHE);
+    return c.json(result.page);
   });
 
   return routes;

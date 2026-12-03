@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { Link } from 'react-router-dom'
 import { fplApi, type FplApi, type FplDiscoveredLeague, type FplProfileResponse, type ScoutReport, type StandingRow } from '../api/fpl'
 import type { Me } from '../api/types'
-import { FplLeagueHeader, FplReport, type FplTab } from '../components/FplReport'
+import { FplLeagueHeader, FplReport, type FplTab, type StandingsPager } from '../components/FplReport'
 import { Shell } from '../components/Shell'
 import {
   FPL_LEAGUE_KEY,
@@ -40,7 +40,14 @@ export function FplPage({
   const [guestLeague, setGuestLeague] = useState<number | null>(null)
   const [guestTeamId, setGuestTeamId] = useState<number | null>(null)
   const [previewLeagues, setPreviewLeagues] = useState<FplDiscoveredLeague[]>([])
+  const [standingsPage, setStandingsPage] = useState(1)
+  const [standingsCache, setStandingsCache] = useState<Record<number, Record<number, { has_next: boolean; page_size: number; standings: StandingRow[] }>>>({})
+  const [standingsLoading, setStandingsLoading] = useState(false)
+  const [standingsError, setStandingsError] = useState<string | null>(null)
+  const [standingsTarget, setStandingsTarget] = useState<number | null>(null)
+  const [pinnedRival, setPinnedRival] = useState<StandingRow | null>(null)
   const scoutSeq = useRef(0)
+  const standingsSeq = useRef(0)
   const closePanel = useCallback(() => setPanel(null), [])
   const signedIn = me != null
   const activeLeague = signedIn ? leagueId : guestLeague
@@ -88,6 +95,15 @@ export function FplPage({
     return () => { cancel = true }
   }, [api, activeLeague, guestTeamId, rivalExplicit, rivalId, signedIn, profileTeamId])
 
+  useEffect(() => {
+    standingsSeq.current += 1
+    setStandingsPage(1)
+    setStandingsError(null)
+    setStandingsLoading(false)
+    setStandingsTarget(null)
+    setPinnedRival(null)
+  }, [activeLeague])
+
   const leagues = signedIn ? (profile?.discovered_leagues ?? []) : previewLeagues
   const linked = Boolean(profile?.linked && profile.profile)
   const mine = report?.standings.find(row => row.is_my_team)
@@ -121,7 +137,66 @@ export function FplPage({
     setGuestLeague(id)
   }
 
-  function chooseRival(id: number) {
+  function loadStandingsPage(page: number) {
+    if (activeLeague == null || page < 1 || !report) return
+    if (page === 1) {
+      standingsSeq.current += 1
+      setStandingsPage(1)
+      setStandingsError(null)
+      setStandingsLoading(false)
+      setStandingsTarget(null)
+      return
+    }
+    const cached = standingsCache[activeLeague]?.[page]
+    if (cached) {
+      standingsSeq.current += 1
+      setStandingsPage(page)
+      setStandingsError(null)
+      setStandingsLoading(false)
+      setStandingsTarget(null)
+      return
+    }
+    const token = ++standingsSeq.current
+    const leagueId = activeLeague
+    setStandingsLoading(true)
+    setStandingsTarget(page)
+    setStandingsError(null)
+    api.getStandings(leagueId, page).then(next => {
+      if (token !== standingsSeq.current) return
+      setStandingsCache(current => ({
+        ...current,
+        [leagueId]: {
+          ...current[leagueId],
+          [page]: { has_next: next.has_next, page_size: next.page_size, standings: next.standings },
+        },
+      }))
+      setStandingsPage(page)
+      setStandingsLoading(false)
+      setStandingsTarget(null)
+    }).catch(err => {
+      if (token !== standingsSeq.current) return
+      setStandingsError(fplErrorMessage(err))
+      setStandingsLoading(false)
+      setStandingsTarget(null)
+    })
+  }
+
+  function chooseRival(row: StandingRow) {
+    setTab('rival')
+    setRivalExplicit(true)
+    setRivalId(row.entry_id)
+    if (!row.is_my_team) setPinnedRival(row)
+  }
+
+  function chooseRivalId(id: number) {
+    const fromPage = report?.standings.find(row => row.entry_id === id)
+    const fromPin = pinnedRival?.entry_id === id ? pinnedRival : null
+    const fromComparison = report?.rival_comparison?.rival_team.entry_id === id ? report.rival_comparison.rival_team : null
+    const row = fromPage ?? fromPin ?? fromComparison
+    if (row) {
+      chooseRival(row)
+      return
+    }
     setTab('rival')
     setRivalExplicit(true)
     setRivalId(id)
@@ -183,6 +258,32 @@ export function FplPage({
     setPanel(null)
   }
 
+  const cachedPage = activeLeague == null ? undefined : standingsCache[activeLeague]?.[standingsPage]
+  const standingsRows = !report
+    ? []
+    : standingsPage === 1
+      ? report.standings
+      : cachedPage?.standings ?? []
+  const standingsHasNext = standingsPage === 1
+    ? report?.standings_has_next === true
+    : cachedPage?.has_next === true
+  const standingsPageSize = standingsPage === 1
+    ? (report?.standings_page_size ?? 50)
+    : (cachedPage?.page_size ?? report?.standings_page_size ?? 50)
+  function standingsPager(current: ScoutReport): StandingsPager {
+    return {
+      rows: current.league.id === activeLeague && standingsPage > 1 ? standingsRows : current.standings,
+      page: current.league.id === activeLeague ? standingsPage : 1,
+      pageSize: current.league.id === activeLeague ? standingsPageSize : (current.standings_page_size ?? 50),
+      hasNext: current.league.id === activeLeague ? standingsHasNext : current.standings_has_next === true,
+      loading: standingsLoading,
+      loadingPage: standingsTarget,
+      error: standingsError,
+      onPrevious: () => loadStandingsPage(standingsPage - 1),
+      onNext: () => loadStandingsPage(standingsPage + 1),
+    }
+  }
+
   const picks = showBar ? (
     <FplSelects
       leagues={leagues}
@@ -190,8 +291,9 @@ export function FplPage({
       standings={report?.standings ?? []}
       mine={mine}
       rivalId={selectedRival}
+      extraRival={pinnedRival && pinnedRival.entry_id === selectedRival ? pinnedRival : (report?.rival_comparison?.rival_team.entry_id === selectedRival ? report.rival_comparison.rival_team : null)}
       onLeague={chooseLeague}
-      onRival={chooseRival}
+      onRival={chooseRivalId}
     />
   ) : null
   const actions = showBar ? (
@@ -250,6 +352,7 @@ export function FplPage({
           tab={tab}
           guest={!signedIn}
           teamLinked={linked}
+          standingsPager={standingsPager(report)}
           onScoutRival={chooseRival}
         />
       ) : null}
@@ -263,6 +366,7 @@ function FplSelects({
   standings,
   mine,
   rivalId,
+  extraRival,
   onLeague,
   onRival,
 }: {
@@ -271,10 +375,13 @@ function FplSelects({
   standings: readonly StandingRow[]
   mine: StandingRow | undefined
   rivalId: number | null
+  extraRival: StandingRow | null
   onLeague: (id: number) => void
   onRival: (id: number) => void
 }) {
-  const rivals = standings.filter(row => !row.is_my_team).sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)
+  const listed = standings.filter(row => !row.is_my_team && row.entry_id !== extraRival?.entry_id)
+  if (extraRival && !extraRival.is_my_team && extraRival.entry_id !== mine?.entry_id) listed.push(extraRival)
+  const rivals = listed.sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)
   return (
     <div className="fpl-picks">
       <div className="pick-field">

@@ -100,18 +100,32 @@ const LOCKED_TITLES: Record<'ownership' | 'rival' | 'plan', string> = {
   plan: 'Transfer & Chip Plan',
 }
 
+export interface StandingsPager {
+  rows: readonly StandingRow[]
+  page: number
+  pageSize: number
+  hasNext: boolean
+  loading: boolean
+  loadingPage: number | null
+  error: string | null
+  onPrevious: () => void
+  onNext: () => void
+}
+
 export function FplReport({
   report,
   tab,
   guest = false,
   teamLinked = false,
+  standingsPager,
   onScoutRival,
 }: {
   report: ScoutReport
   tab: FplTab
   guest?: boolean
   teamLinked?: boolean
-  onScoutRival: (entryId: number) => void
+  standingsPager: StandingsPager
+  onScoutRival: (row: StandingRow) => void
 }) {
   const mine = report.standings.find(row => row.is_my_team)
   const locked = guest && tab !== 'overview' && tab !== 'standings'
@@ -121,7 +135,21 @@ export function FplReport({
     <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
       {locked ? <SignInToUnlock title={LOCKED_TITLES[tab as 'ownership' | 'rival' | 'plan']} /> : null}
       {!locked && tab === 'overview' ? <Overview report={report} /> : null}
-      {!locked && tab === 'standings' ? <Standings report={report} onScoutRival={onScoutRival} /> : null}
+      {!locked && tab === 'standings' ? (
+        <Standings
+          rows={standingsPager.rows}
+          page={standingsPager.page}
+          pageSize={standingsPager.pageSize}
+          hasNext={standingsPager.hasNext}
+          loading={standingsPager.loading}
+          loadingPage={standingsPager.loadingPage}
+          error={standingsPager.error}
+          myTeamId={report.league.my_team_id}
+          onPrevious={standingsPager.onPrevious}
+          onNext={standingsPager.onNext}
+          onScoutRival={onScoutRival}
+        />
+      ) : null}
       {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={activeChip} /> : null}
       {!locked && tab === 'rival' ? <RivalScout report={report} teamLinked={teamLinked} /> : null}
       {!locked && tab === 'plan' ? <ChipPlan report={report} chips={chips} /> : null}
@@ -191,9 +219,38 @@ function Overview({ report }: { report: ScoutReport }) {
   )
 }
 
-function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival: (entryId: number) => void }) {
+function Standings({
+  rows,
+  page,
+  pageSize,
+  hasNext,
+  loading,
+  loadingPage,
+  error,
+  myTeamId,
+  onPrevious,
+  onNext,
+  onScoutRival,
+}: {
+  rows: readonly StandingRow[]
+  page: number
+  pageSize: number
+  hasNext: boolean
+  loading: boolean
+  loadingPage: number | null
+  error: string | null
+  myTeamId: number | null
+  onPrevious: () => void
+  onNext: () => void
+  onScoutRival: (row: StandingRow) => void
+}) {
+  const shown = rows.map(row => myTeamId != null && row.entry_id === myTeamId ? { ...row, is_my_team: true } : row)
+  const size = pageSize > 0 ? pageSize : 50
+  const start = (page - 1) * size + 1
+  const end = shown.length > 0 ? start + shown.length - 1 : start + size - 1
+  const range = `${start.toLocaleString('en-US')}\u2013${end.toLocaleString('en-US')}`
   return (
-    <section className="card">
+    <section className="card fpl-standings" aria-busy={loading}>
         <div className="ch">
           <span className="ic" aria-hidden="true">🏆</span>
           <h2>Mini-league standings</h2>
@@ -214,13 +271,13 @@ function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival
               </tr>
             </thead>
             <tbody>
-              {report.standings.map(row => (
+              {shown.map(row => (
                 <tr key={row.entry_id} className={row.is_my_team ? 'fpl-mine' : undefined}>
                   <td><RankCell row={row} /></td>
                   <td>
                     <div className="fpl-team">
                       {row.is_my_team ? <b>{row.team_name}</b> : (
-                        <button type="button" className="fpl-jump" onClick={() => onScoutRival(row.entry_id)}>
+                        <button type="button" className="fpl-jump" onClick={() => onScoutRival(row)}>
                           {row.team_name}
                         </button>
                       )}
@@ -239,6 +296,16 @@ function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival
             </tbody>
           </table>
         </div>
+        <nav className="fpl-pager" aria-label="Standings pages">
+          <button type="button" className="ghost" onClick={onPrevious} disabled={page <= 1 || loading}>Previous</button>
+          <div className="fpl-pager-label">
+            <b>Page {page}</b>
+            <span>{range}</span>
+          </div>
+          <button type="button" className="ghost" onClick={onNext} disabled={!hasNext || loading}>Next</button>
+        </nav>
+        {loading ? <p className="fpl-pager-loading" role="status">Loading page {loadingPage ?? page}</p> : null}
+        {error ? <div className="msg" role="alert">{error}</div> : null}
       </section>
   )
 }

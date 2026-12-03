@@ -37,6 +37,7 @@ describe('FPL API client', () => {
     await api.putProfile({ fpl_team_id: 6981430, pinned_league_ids: [590560, 222] })
     await api.getScout(590560)
     await api.getScout(590560, { myTeamId: 6981430, rivalTeamId: 101 })
+    await api.getStandings(590560, 2)
 
     expect(seen.map(call => `${call.method} ${call.url}`)).toEqual([
       'GET http://localhost:8787/api/fpl/profile',
@@ -44,6 +45,7 @@ describe('FPL API client', () => {
       'PUT http://localhost:8787/api/fpl/profile',
       'GET http://localhost:8787/api/fpl/leagues/590560/scout',
       'GET http://localhost:8787/api/fpl/leagues/590560/scout?myTeamId=6981430&rivalTeamId=101',
+      'GET http://localhost:8787/api/fpl/leagues/590560/standings?page=2',
     ])
     expect(seen.every(call => call.auth === 'Bearer token-1')).toBe(true)
     expect(seen[1]?.body).toBe('{"fpl_team_id":6981430}')
