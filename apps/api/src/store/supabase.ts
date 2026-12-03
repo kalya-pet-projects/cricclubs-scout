@@ -16,7 +16,15 @@ import type {
   UserRecord,
 } from '../types.ts';
 import { orderPeriods } from './periods.ts';
-import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult } from './types.ts';
+import {
+  StoreError,
+  type AppStore,
+  type DbClient,
+  type DbQuery,
+  type DbResult,
+  type FplProfile,
+  type FplProfileInput,
+} from './types.ts';
 
 /**
  * Service-role adapter for supabase/migrations/20261202000001_initial_schema.sql.
@@ -28,6 +36,8 @@ import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult }
  * teams(id, league_id, cc_team_id, canonical_name, slug, logo_url)
  * team_scouting_snapshots(id, team_id, period, view, version, payload, r2_key,
  *   source_run_id, generated_at)
+ * user_fpl_profiles(user_id, fpl_team_id, team_name, manager_name,
+ *   pinned_league_ids, created_at, updated_at)
  *
  * API grants stay `{ league, team, scope, is_tagged }`. `league` is `league_id`
  * and `team` is `team_id`. `teams.canonical_name` is the API team `name`.
@@ -46,6 +56,7 @@ export const TABLES = {
   leagues: 'leagues',
   teams: 'teams',
   team_scouting_snapshots: 'team_scouting_snapshots',
+  user_fpl_profiles: 'user_fpl_profiles',
 } as const;
 
 const USER_COLUMNS =
@@ -54,6 +65,7 @@ const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,gran
 const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
 const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
 const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
+const FPL_COLUMNS = 'user_id,fpl_team_id,team_name,manager_name,pinned_league_ids,created_at,updated_at';
 
 export function createSupabaseStoreFromEnv(url: string, serviceRoleKey: string): SupabaseStore {
   if (!url || !serviceRoleKey) {
@@ -215,6 +227,32 @@ export class SupabaseStore implements AppStore {
     await this.requireUser(userId);
     await this.ok(this.client.from(TABLES.users).update({ status: 'revoked' }).eq('id', userId));
     return this.requireUser(userId);
+  }
+
+  async getFplProfile(userId: string): Promise<FplProfile | null> {
+    const row = await this.maybe(
+      this.client.from(TABLES.user_fpl_profiles).select(FPL_COLUMNS).eq('user_id', userId).maybeSingle(),
+    );
+    return row ? asFplProfile(row) : null;
+  }
+
+  async upsertFplProfile(userId: string, input: FplProfileInput): Promise<FplProfile> {
+    await this.ok(
+      this.client.from(TABLES.user_fpl_profiles).upsert(
+        {
+          user_id: userId,
+          fpl_team_id: input.fpl_team_id,
+          team_name: input.team_name,
+          manager_name: input.manager_name,
+          pinned_league_ids: [...input.pinned_league_ids],
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' },
+      ),
+    );
+    const saved = await this.getFplProfile(userId);
+    if (!saved) throw new StoreError('fpl profile missing after upsert');
+    return saved;
   }
 
   async setGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<UserRecord> {
@@ -380,6 +418,30 @@ function grantRow(userId: string, grant: StoredGrant, grantedBy?: string): Recor
   };
   if (typeof grantedBy === 'string' && grantedBy.length > 0) row.granted_by = grantedBy;
   return row;
+}
+
+function asFplProfile(row: Record<string, unknown>): FplProfile {
+  const created = asTimestamp(row.created_at);
+  const updated = asTimestamp(row.updated_at);
+  return {
+    user_id: requiredString(row, 'user_id'),
+    fpl_team_id: requiredInt(row.fpl_team_id),
+    team_name: nullableString(row.team_name),
+    manager_name: nullableString(row.manager_name),
+    pinned_league_ids: asIntList(row.pinned_league_ids),
+    created_at: created ?? updated ?? new Date(0).toISOString(),
+    updated_at: updated ?? created ?? new Date(0).toISOString(),
+  };
+}
+
+function requiredInt(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) throw new StoreError('invalid integer');
+  return value;
+}
+
+function asIntList(value: unknown): number[] {
+  if (!Array.isArray(value)) throw new StoreError('invalid pinned_league_ids');
+  return value.map((item) => requiredInt(item));
 }
 
 function toUser(row: Record<string, unknown>, grantRows: Record<string, unknown>[]): UserRecord {

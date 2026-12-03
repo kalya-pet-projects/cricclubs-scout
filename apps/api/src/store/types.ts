@@ -47,7 +47,29 @@ export interface AdminStore {
   createLeague(input: NewLeague): Promise<League>;
 }
 
-export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore {}
+export interface FplProfile {
+  user_id: string;
+  fpl_team_id: number;
+  team_name: string | null;
+  manager_name: string | null;
+  pinned_league_ids: number[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FplProfileInput {
+  fpl_team_id: number;
+  team_name: string | null;
+  manager_name: string | null;
+  pinned_league_ids: number[];
+}
+
+export interface FplProfileStore {
+  getFplProfile(userId: string): Promise<FplProfile | null>;
+  upsertFplProfile(userId: string, input: FplProfileInput): Promise<FplProfile>;
+}
+
+export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore, FplProfileStore {}
 
 export interface DbResult {
   data: unknown;
