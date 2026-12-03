@@ -2,12 +2,12 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { PlayerCard, ScoutPlayer, ScoutReport, StandingRow } from '../api/fpl'
 import {
+  FPL_CHIPS,
   captainImpact,
   chipLabel,
   classLabel,
   fdrWidth,
   filterOwnership,
-  formatLeagueSize,
   formatPoints,
   formatPrice,
   formatRank,
@@ -18,6 +18,7 @@ import {
   swingText,
   type EoFilter,
 } from '../lib/fpl'
+import { Card } from './ui'
 
 export type FplTab = 'overview' | 'standings' | 'ownership' | 'rival' | 'plan'
 
@@ -29,13 +30,6 @@ const TABS: { id: FplTab; label: string; gated: boolean }[] = [
   { id: 'plan', label: 'Transfer & Chip Plan', gated: true },
 ]
 
-const CHIP_SLOTS = [
-  ['wildcard', 'Wildcard'],
-  ['freehit', 'Free Hit'],
-  ['bboost', 'Bench Boost'],
-  ['3xc', 'Triple Captain'],
-] as const
-
 const FILTERS: { id: EoFilter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'threat', label: 'Threats' },
@@ -46,77 +40,125 @@ const FILTERS: { id: EoFilter; label: string }[] = [
 const CHIP_SPLIT = /(\bwildcard\b|\bfreehit\b|\bbboost\b|\b3xc\b|\bWildcard\b|\bFree Hit\b|\bTriple Captain\b|\bBench Boost\b)/g
 const CHIP_WORD = /^(?:wildcard|freehit|bboost|3xc|Wildcard|Free Hit|Triple Captain|Bench Boost)$/
 
+export function FplLeagueHeader({
+  refreshing,
+  tab,
+  actions,
+  guest = false,
+  onTab,
+}: {
+  refreshing: boolean
+  tab: FplTab | null
+  actions?: ReactNode
+  guest?: boolean
+  onTab: (tab: FplTab) => void
+}) {
+  return (
+    <div className="dock fpl-dock">
+      <div className="dock-in">
+        <div className="fpl-head">
+          <div className="page-tabs" role="tablist" aria-label="Mini-league sections" aria-busy={refreshing} hidden={tab == null}>
+            {tab ? TABS.map(item => {
+              const locked = Boolean(guest) && item.gated
+              const className = [tab === item.id ? 'on' : '', locked ? 'locked' : ''].filter(Boolean).join(' ')
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  id={`fpl-tab-${item.id}`}
+                  aria-selected={tab === item.id}
+                  aria-controls={`fpl-panel-${item.id}`}
+                  className={className || undefined}
+                  title={locked ? 'Sign in to unlock' : undefined}
+                  onClick={() => {
+                    onTab(item.id)
+                    window.scrollTo(0, 0)
+                  }}
+                >
+                  {item.label}
+                  {locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
+                </button>
+              )
+            }) : null}
+          </div>
+          {refreshing ? <span className="sr">Updating</span> : null}
+          {actions}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const LOCKED_TITLES: Record<'ownership' | 'rival' | 'plan', string> = {
+  ownership: 'EO & Differentials',
+  rival: 'Rival Scout',
+  plan: 'Transfer & Chip Plan',
+}
+
 export function FplReport({
   report,
   tab,
-  refreshing,
-  onTab,
+  guest = false,
+  teamLinked = false,
   onScoutRival,
-  signedIn = true,
 }: {
   report: ScoutReport
   tab: FplTab
-  refreshing: boolean
-  onTab: (tab: FplTab) => void
+  guest?: boolean
+  teamLinked?: boolean
   onScoutRival: (entryId: number) => void
-  signedIn?: boolean
 }) {
   const mine = report.standings.find(row => row.is_my_team)
-  const gated = !signedIn && (TABS.find(item => item.id === tab)?.gated ?? false)
-  const managers = report.league.league_size != null
-    ? formatLeagueSize(report.league.league_size)
-    : report.league.manager_count.toLocaleString('en-US')
+  const locked = guest && tab !== 'overview' && tab !== 'standings'
+  const activeChip = mine?.active_chip ?? report.my_team?.active_chip ?? null
+  const chips = chipNames(report)
   return (
-    <>
-      <div className="dock">
-        <div className="dock-in">
-          <div className="dock-id fpl-dock-id">
-            <div className="dock-name" title={report.league.name}>{report.league.name}</div>
-            <div className="dock-sub">
-              {managers} managers
-              {refreshing ? ' · Updating' : ''}
-            </div>
-          </div>
-          <div className="page-tabs" role="tablist" aria-label="Mini-league sections">
-            {TABS.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                id={`fpl-tab-${item.id}`}
-                aria-selected={tab === item.id}
-                aria-controls={`fpl-panel-${item.id}`}
-                className={[tab === item.id ? 'on' : '', !signedIn && item.gated ? 'locked' : ''].filter(Boolean).join(' ') || undefined}
-                title={!signedIn && item.gated ? 'Sign in to unlock' : undefined}
-                onClick={() => {
-                  onTab(item.id)
-                  window.scrollTo(0, 0)
-                }}
-              >
-                {item.label}
-                {!signedIn && item.gated ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-      <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
-        {gated ? <SignInToUnlock title={TABS.find(item => item.id === tab)?.label ?? 'Sign in'} /> : null}
-        {!gated && tab === 'overview' ? <Overview report={report} /> : null}
-        {!gated && tab === 'standings' ? <Standings report={report} onScoutRival={onScoutRival} /> : null}
-        {!gated && tab === 'ownership' ? <Ownership report={report} activeChip={mine?.active_chip ?? null} /> : null}
-        {!gated && tab === 'rival' ? <RivalScout report={report} /> : null}
-        {!gated && tab === 'plan' ? <ChipPlan report={report} mine={mine} /> : null}
-      </main>
-    </>
+    <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
+      {locked ? <SignInToUnlock title={LOCKED_TITLES[tab as 'ownership' | 'rival' | 'plan']} /> : null}
+      {!locked && tab === 'overview' ? <Overview report={report} /> : null}
+      {!locked && tab === 'standings' ? <Standings report={report} onScoutRival={onScoutRival} /> : null}
+      {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={activeChip} /> : null}
+      {!locked && tab === 'rival' ? <RivalScout report={report} teamLinked={teamLinked} /> : null}
+      {!locked && tab === 'plan' ? <ChipPlan report={report} chips={chips} /> : null}
+    </main>
+  )
+}
+
+function chipNames(report: ScoutReport): readonly string[] | null {
+  const mine = report.standings.find(row => row.is_my_team)
+  if (mine) return mine.chips_remaining
+  if (report.my_team) return report.my_team.chips_remaining
+  return null
+}
+
+function teamKnown(report: ScoutReport, teamLinked: boolean): boolean {
+  return teamLinked || report.league.my_team_id != null || report.my_team != null || report.standings.some(row => row.is_my_team)
+}
+
+function SignInToUnlock({ title }: { title: string }) {
+  return (
+    <Card icon="🔒" title={title}>
+      <p>Sign in to unlock effective ownership, rival scouting, and the transfer and chip plan for this mini-league.</p>
+      <p><Link className="btn" to="/signin">Sign in</Link></p>
+    </Card>
   )
 }
 
 function Overview({ report }: { report: ScoutReport }) {
   const mine = report.standings.find(row => row.is_my_team)
-  const gap = gapSummary(mine)
+  const outside = !mine && report.my_team != null && report.my_team.in_league === false
+  const gap = mine
+    ? gapSummary(mine)
+    : report.my_team
+      ? { label: 'Gap to #1', value: formatPoints(report.my_team.gap_to_first) }
+      : gapSummary(undefined)
   const gw = report.league.current_gw == null ? '—' : `GW ${report.league.current_gw}`
-  const note = overviewNote(report, mine)
+  const rank = mine
+    ? formatRank(mine.rank, report.league.league_size)
+    : outside
+      ? '—'
+      : formatRank(report.my_team?.rank ?? null, report.league.league_size)
   return (
     <section className="card fpl-summary" aria-label="Mini-league summary">
       <div className="fpl-metrics">
@@ -125,8 +167,8 @@ function Overview({ report }: { report: ScoutReport }) {
           <div className="k">Current GW</div>
         </div>
         <div className="fpl-metric">
-          <div className="v">{formatRank(mine?.rank ?? null, report.league.league_size)}</div>
-          <div className="k">My Rank</div>
+          <div className="v">{rank}</div>
+          <div className="k">{outside ? 'Not in league' : 'My Rank'}</div>
         </div>
         <div className="fpl-metric">
           <div className="v">{gap.value}</div>
@@ -135,9 +177,8 @@ function Overview({ report }: { report: ScoutReport }) {
       </div>
       <div className="chips-remaining">
         <div className="k">Chips Remaining</div>
-        <ChipSlots names={mine?.chips_remaining ?? []} />
+        <ChipSlots names={chipNames(report)} />
       </div>
-      {note ? <p className="fpl-takeaway">{note}</p> : null}
     </section>
   )
 }
@@ -149,16 +190,16 @@ function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival
           <span className="ic" aria-hidden="true">🏆</span>
           <h2>Mini-league standings</h2>
         </div>
-        <div className="ps-scroll">
+        <div className="fpl-scroll">
           <table>
             <caption className="sr">Mini-league standings</caption>
             <thead>
               <tr>
                 <th>Rank</th>
                 <th>Team & manager</th>
-                <th>GW pts</th>
-                <th>Total pts</th>
-                <th>Gap to #1</th>
+                <th className="num">GW pts</th>
+                <th className="num">Total pts</th>
+                <th className="num">Gap to #1</th>
                 <th>Captain</th>
                 <th>Active chip</th>
                 <th>Chips remaining</th>
@@ -179,12 +220,12 @@ function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival
                     </div>
                     <span className="fpl-manager">{row.manager_name}</span>
                   </td>
-                  <td>{formatPoints(row.gw_points)}</td>
-                  <td>{formatPoints(row.total_points)}</td>
-                  <td>{formatPoints(row.gap_to_first)}</td>
+                  <td className="num">{formatPoints(row.gw_points)}</td>
+                  <td className="num">{formatPoints(row.total_points)}</td>
+                  <td className="num">{formatPoints(row.gap_to_first)}</td>
                   <td>{row.captain_name ?? '—'}</td>
                   <td>{row.active_chip ? chipLabel(row.active_chip) : '—'}</td>
-                  <td><ChipPills names={row.chips_remaining} /></td>
+                  <td className="chips-cell"><CompactChipPills names={row.chips_remaining} /></td>
                 </tr>
               ))}
             </tbody>
@@ -237,17 +278,17 @@ function Ownership({ report, activeChip }: { report: ScoutReport; activeChip: st
         onChange={event => setQuery(event.target.value)}
       />
       <p className="note">Captain counts as 2× effective ownership. Triple Captain counts as 3×.</p>
-      <div className="ps-scroll">
+      <div className="fpl-scroll">
         <table>
           <caption className="sr">Effective ownership</caption>
           <thead>
             <tr>
               <th>Player</th>
               <th>Club / pos</th>
-              <th>Price</th>
-              <th>Form</th>
-              <th>Owned %</th>
-              <th>EO %</th>
+              <th className="num">Price</th>
+              <th className="num">Form</th>
+              <th className="num">Owned %</th>
+              <th className="num">EO %</th>
               <th>Me</th>
               <th>Class</th>
             </tr>
@@ -269,10 +310,10 @@ function OwnershipRow({ player, activeChip }: { player: ScoutPlayer; activeChip:
     <tr>
       <td>{player.name}</td>
       <td>{club || '—'}</td>
-      <td>{formatPrice(player.price)}</td>
-      <td>{formatStat(player.form)}</td>
-      <td>{player.ownership_pct}%</td>
-      <td className={impact ? 'eo-hot' : undefined}>
+      <td className="num">{formatPrice(player.price)}</td>
+      <td className="num">{formatStat(player.form)}</td>
+      <td className="num">{player.ownership_pct}%</td>
+      <td className={impact ? 'num eo-hot' : 'num'}>
         {player.effective_ownership_pct}%
         {impact === '2x' ? <span className="fpl-impact">2×</span> : null}
         {impact === '3x' ? <span className="fpl-impact">3×</span> : null}
@@ -287,18 +328,12 @@ function OwnershipRow({ player, activeChip }: { player: ScoutPlayer; activeChip:
   )
 }
 
-function RivalScout({ report }: { report: ScoutReport }) {
+function RivalScout({ report, teamLinked }: { report: ScoutReport; teamLinked: boolean }) {
   const comparison = report.rival_comparison
-  const mine = report.standings.find(row => row.is_my_team)
   if (!comparison) {
-    const message = mine
-      ? 'No rival to compare in this mini-league.'
-      : report.league.my_team_id != null
-        ? 'Your team is not in this mini-league.'
-        : 'Add your FPL team id to compare a rival in this mini-league.'
     return (
       <section className="card">
-        <p>{message}</p>
+        <p>{teamKnown(report, teamLinked) ? 'No rival to compare in this mini-league.' : 'Add your FPL team id to compare a rival in this mini-league.'}</p>
       </section>
     )
   }
@@ -312,7 +347,7 @@ function RivalScout({ report }: { report: ScoutReport }) {
         <div>
           <div className="k">My Team</div>
           <div className="fpl-side">{comparison.my_team.team_name}</div>
-          <div className="hsub">{comparison.my_team.manager_name} · #{comparison.my_team.rank.toLocaleString('en-US')}</div>
+          <div className="hsub">{comparison.my_team.manager_name} · {comparison.my_team.in_league === false ? 'Not in league' : `#${comparison.my_team.rank.toLocaleString('en-US')}`}</div>
         </div>
         <div className="fpl-gap">{pointsGapText(comparison.points_gap)}</div>
         <div>
@@ -370,18 +405,18 @@ function RivalScout({ report }: { report: ScoutReport }) {
   )
 }
 
-function ChipPlan({ report, mine }: { report: ScoutReport; mine: StandingRow | undefined }) {
-  const lines = report.transfer_and_chip_plan.recommendations
+function ChipPlan({ report, chips }: { report: ScoutReport; chips: readonly string[] | null }) {
+  const lines = report.transfer_and_chip_plan?.recommendations ?? []
   return (
     <section className="card">
       <div className="ch">
         <span className="ic" aria-hidden="true">⚡</span>
         <h2>Transfer & chip plan</h2>
       </div>
-      {mine ? (
+      {chips != null ? (
         <div className="fpl-plan-chips">
           <span className="k">Chips remaining</span>
-          {mine.chips_remaining.length > 0 ? <ChipPills names={mine.chips_remaining} /> : <span className="hint">None left</span>}
+          {chips.length > 0 ? <ChipPills names={chips} /> : <span className="hint">None left</span>}
         </div>
       ) : null}
       <ul className="notes">
@@ -431,52 +466,72 @@ function PlayerList({ title, players }: { title: string; players: readonly Playe
   )
 }
 
-function ChipSlots({ names }: { names: readonly string[] }) {
+function ChipSlots({ names }: { names: readonly string[] | null }) {
+  if (names == null) return <span className="hint">—</span>
+  const counts = chipCounts(names)
   return (
-    <div className="chip-slots">
-      {CHIP_SLOTS.map(([id, label]) => {
-        const count = names.filter(name => name === id).length
-        const state = count === 0 ? 'Used' : count > 1 ? `×${count}` : 'Left'
+    <div className="chip-slots" aria-label="Chip slots">
+      {FPL_CHIPS.map(chip => {
+        const count = counts.get(chip.id) ?? 0
+        const available = count > 0
+        const text = available && count > 1 ? `${chip.label} ×${count}` : chip.label
         return (
-          <div key={id} className={count > 0 ? 'chip-slot' : 'chip-slot spent'}>
-            <span className="chip-slot-name">{label}</span>
-            <span className="chip-slot-state">{state}</span>
-          </div>
+          <span key={chip.id} className={available ? 'chip-slot is-available' : 'chip-slot is-spent'} title={chip.label}>
+            {text}
+          </span>
         )
       })}
     </div>
   )
 }
 
-function overviewNote(report: ScoutReport, mine: StandingRow | undefined): string | null {
-  if (!mine) {
-    return report.league.my_team_id == null ? null : 'Your team is not in this mini-league.'
-  }
-  if (mine.rank === 1) return `You lead by ${formatPoints(mine.cushion_over_second)}.`
-  if (mine.gap_to_first != null) return `You are ${formatPoints(mine.gap_to_first)} points off the lead.`
-  return `You are ranked ${formatRank(mine.rank, report.league.league_size)} in this mini-league.`
+function CompactChipPills({ names }: { names: readonly string[] }) {
+  const counts = chipCounts(names)
+  const slots = FPL_CHIPS.filter(chip => (counts.get(chip.id) ?? 0) > 0)
+  if (slots.length === 0) return <span className="fpl-manager">—</span>
+  return (
+    <span className="fpl-pills">
+      {slots.map(chip => {
+        const count = counts.get(chip.id) ?? 0
+        return (
+          <span className="chip-pill is-compact" key={chip.id} title={chip.label}>
+            {count > 1 ? `${chip.code} ×${count}` : chip.code}
+          </span>
+        )
+      })}
+    </span>
+  )
 }
 
-function SignInToUnlock({ title }: { title: string }) {
-  return (
-    <section className="card">
-      <div className="ch">
-        <span className="ic" aria-hidden="true">🔒</span>
-        <h2>{title}</h2>
-      </div>
-      <p>Sign in to unlock effective ownership, rival scouting, and the transfer and chip plan.</p>
-      <p><Link className="btn" to="/signin">Sign in</Link></p>
-    </section>
-  )
+function chipCounts(names: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return counts
 }
 
 function ChipPills({ names }: { names: readonly string[] }) {
-  if (names.length === 0) return <span className="fpl-manager">—</span>
+  const groups = groupChips(names)
+  if (groups.length === 0) return <span className="fpl-manager">—</span>
   return (
     <span className="fpl-pills">
-      {names.map((name, index) => <span className="chip-pill" key={`${name}-${index}`}>{chipLabel(name)}</span>)}
+      {groups.map(group => (
+        <span className="chip-pill" key={group.label}>
+          {group.count > 1 ? `${group.label} ×${group.count}` : group.label}
+        </span>
+      ))}
     </span>
   )
+}
+
+function groupChips(names: readonly string[]): { label: string; count: number }[] {
+  const groups: { label: string; count: number }[] = []
+  for (const name of names) {
+    const label = chipLabel(name)
+    const found = groups.find(group => group.label.toLowerCase() === label.toLowerCase())
+    if (found) found.count += 1
+    else groups.push({ label, count: 1 })
+  }
+  return groups
 }
 
 function cardMeta(player: PlayerCard): string {

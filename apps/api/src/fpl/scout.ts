@@ -71,6 +71,7 @@ export interface ParsedEntry {
   managerName: string | null;
   overallPoints: number | null;
   overallRank: number | null;
+  eventPoints: number | null;
   currentEvent: number | null;
   classic: ClassicLeague[];
   h2h: ClassicLeague[];
@@ -111,6 +112,24 @@ export interface StandingRow {
   gap_to_first: number | null;
   cushion_over_second: number;
   is_my_team: boolean;
+  /** False when this row was loaded for a manager who is not in the mini-league. */
+  in_league?: boolean;
+  captain_name: string | null;
+  active_chip: string | null;
+  chips_used: string[];
+  chips_remaining: string[];
+}
+
+/** Signed-in manager, including one who is scouting a mini-league they have not joined. */
+export interface MyTeamSummary {
+  entry_id: number;
+  team_name: string;
+  manager_name: string;
+  in_league: boolean;
+  rank: number | null;
+  total_points: number | null;
+  gw_points: number | null;
+  gap_to_first: number | null;
   captain_name: string | null;
   active_chip: string | null;
   chips_used: string[];
@@ -188,6 +207,7 @@ export interface ScoutReport {
   };
   standings: StandingRow[];
   effective_ownership: ScoutPlayer[];
+  my_team: MyTeamSummary | null;
   rival_comparison: RivalComparison | null;
   transfer_and_chip_plan: { recommendations: string[] };
 }
@@ -251,11 +271,14 @@ export function effectiveOwnership(input: {
   squads: readonly Squad[];
   players: ReadonlyMap<number, PlayerMeta>;
   myTeamId: number | null;
+  /** Squad for a signed-in manager who is not in this mini-league. Flags only; not part of the sample. */
+  outsideSquad?: Squad | null;
 }): ScoutPlayer[] {
-  const live = input.squads.filter((squad) => squad.missing !== true);
+  const outside = input.outsideSquad != null && input.outsideSquad.missing !== true ? input.outsideSquad : null;
+  const live = input.squads.filter((squad) => squad.missing !== true && squad.entryId !== outside?.entryId);
   const denom = live.length;
-  if (denom === 0) return [];
-  const hasMyTeam = input.myTeamId != null && live.some((squad) => squad.entryId === input.myTeamId);
+  if (denom === 0 && outside == null) return [];
+  const hasMyTeam = outside != null || (input.myTeamId != null && live.some((squad) => squad.entryId === input.myTeamId));
   const totals = new Map<number, { owners: number; rivals: number; multiplier: number; ownedByMe: boolean; captainedByMe: boolean }>();
 
   for (const squad of live) {
@@ -276,11 +299,23 @@ export function effectiveOwnership(input: {
     }
   }
 
+  if (outside) {
+    const seen = new Set<number>();
+    for (const pick of outside.picks) {
+      if (seen.has(pick.element)) continue;
+      seen.add(pick.element);
+      const row = totals.get(pick.element) ?? { owners: 0, rivals: 0, multiplier: 0, ownedByMe: false, captainedByMe: false };
+      row.ownedByMe = true;
+      if (pick.isCaptain) row.captainedByMe = true;
+      totals.set(pick.element, row);
+    }
+  }
+
   const players: ScoutPlayer[] = [];
   for (const [id, row] of totals) {
     const meta = playerMeta(id, input.players);
-    const ownershipPct = round1((row.owners / denom) * 100);
-    const effectiveOwnershipPct = round1((row.multiplier / denom) * 100);
+    const ownershipPct = denom === 0 ? 0 : round1((row.owners / denom) * 100);
+    const effectiveOwnershipPct = denom === 0 ? 0 : round1((row.multiplier / denom) * 100);
     players.push({
       id,
       name: meta.name,
@@ -444,9 +479,7 @@ export function transferAndChipPlan(input: {
   const threatText = input.threatNames.length > 0 ? input.threatNames.slice(0, 3).join(', ') : 'none';
   const diffText = input.differentialNames.length > 0 ? input.differentialNames.slice(0, 3).join(', ') : 'none';
 
-  if (input.rank == null) {
-    lines.push('Your team is not in this mini-league, so the plan cannot use a rank or a gap.');
-  } else if (input.rank === 1) {
+  if (input.rank === 1) {
     const cushion = input.cushionOverSecond ?? 0;
     if (cushion >= 20) {
       lines.push(`You lead by ${cushion}. Hold the chip and only transfer if a starter is out.`);
@@ -466,6 +499,10 @@ export function transferAndChipPlan(input: {
     } else {
       lines.push('No rebuild chip is left. Spend free transfers on the highest effective-ownership threats.');
     }
+  } else if (input.rank != null) {
+    lines.push(`You are ranked ${input.rank}. League points are not available for a gap to first.`);
+  } else {
+    lines.push('Your team is not in this mini-league, so the plan cannot use a rank or a gap.');
   }
 
   if (input.chipsRemaining.length === 0) {
@@ -549,6 +586,7 @@ export function parseEntry(body: unknown): ParsedEntry | null {
     managerName: manager || null,
     overallPoints: integer(body.summary_overall_points),
     overallRank: integer(body.summary_overall_rank),
+    eventPoints: integer(body.summary_event_points),
     currentEvent: integer(body.current_event),
     classic: parseLeagueList(leagues?.classic),
     h2h: parseLeagueList(leagues?.h2h),
@@ -687,7 +725,7 @@ export function parseHistory(body: unknown): { name: string; event: number }[] |
 
 export async function fetchScoutReport(
   client: FplClient,
-  input: { leagueId: number; myTeamId: number | null; rivalTeamId: number | null },
+  input: { leagueId: number; myTeamId: number | null; rivalTeamId: number | null; authenticated?: boolean },
 ): Promise<ScoutResult> {
   if (input.myTeamId != null && input.rivalTeamId != null && input.myTeamId === input.rivalTeamId) {
     return { ok: false, error: 'invalid_rival' };
@@ -702,7 +740,7 @@ export async function fetchScoutReport(
       client.get(`/api/leagues-classic/${input.leagueId}/standings/`),
       client.get('/api/bootstrap-static/'),
       client.get('/api/fixtures/'),
-      input.myTeamId == null ? Promise.resolve(null) : loadEntry(client, input.myTeamId),
+      input.authenticated && input.myTeamId != null ? loadEntry(client, input.myTeamId) : Promise.resolve(null),
     ]);
     standingsRaw = loaded[0];
     bootstrapRaw = loaded[1];
@@ -739,43 +777,62 @@ export async function fetchScoutReport(
     return { ok: false, error: 'rival_not_found' };
   }
 
+  const inSlice = input.myTeamId != null && unique.some((row) => row.entry_id === input.myTeamId);
   const membership = entry == null || input.myTeamId == null ? null : findLeagueMembership(entry, input.leagueId);
   const leagueSize = resolveLeagueSize(membership?.rankCount ?? null, hasNext, unique.length);
-  const inSlice = input.myTeamId != null && unique.some((row) => row.entry_id === input.myTeamId);
-  const outsideRank = !inSlice && membership?.entryRank != null && membership.entryRank > 0;
+  const memberOutsideSlice = !inSlice && membership?.entryRank != null && membership.entryRank > 0;
 
   const cohort = selectCohort(unique, input.myTeamId);
   const eventId = bootstrap.currentEvent ?? bootstrap.nextEvent;
-  const squadIds = cohort.map((row) => row.entry_id);
-  if (input.myTeamId != null && outsideRank && !squadIds.includes(input.myTeamId)) squadIds.push(input.myTeamId);
-  const squads = await Promise.all(squadIds.map((entryId) => loadSquad(client, entryId, eventId)));
+  const squads = await Promise.all(cohort.map((row) => loadSquad(client, row.entry_id, eventId)));
+  const outsideSquad = input.authenticated && input.myTeamId != null && !inSlice && entry
+    ? await loadSquad(client, input.myTeamId, eventId)
+    : null;
+  if (memberOutsideSlice && outsideSquad) squads.push(outsideSquad);
   const players = new Map(bootstrap.players.map((player) => [player.id, player]));
   const rows = decorateStandings(unique, input.myTeamId, squads, players, eventId);
-  if (entry && input.myTeamId != null && outsideRank && membership) {
+  if (entry && input.myTeamId != null && memberOutsideSlice && membership) {
     rows.push(standingOutsideSlice({
       entryId: input.myTeamId,
       entry,
       membership,
       leaderTotal: unique.find((row) => row.rank === 1)?.total_points ?? null,
-      squad: squads.find((squad) => squad.entryId === input.myTeamId),
+      squad: outsideSquad ?? undefined,
       players,
       currentEvent: eventId,
     }));
     rows.sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id);
   }
-  const ownership = effectiveOwnership({ squads, players, myTeamId: input.myTeamId });
+  const ownership = effectiveOwnership({
+    squads,
+    players,
+    myTeamId: input.myTeamId,
+    outsideSquad: memberOutsideSlice ? null : outsideSquad,
+  });
   const myRow = input.myTeamId == null ? undefined : rows.find((row) => row.entry_id === input.myTeamId);
-  const rivalId = myRow && myRow.total_points != null ? chooseRival(rows, myRow.entry_id, input.rivalTeamId) : null;
-  const rivalRow = rivalId == null ? undefined : rows.find((row) => row.entry_id === rivalId);
-  const comparison = myRow && rivalRow && myRow.total_points != null && rivalRow.total_points != null
-    ? buildComparison(myRow, rivalRow, squads, players, bootstrap.events, fixtures)
+  const outsideRow = !myRow && entry && outsideSquad
+    ? outsideStanding(entry, outsideSquad, players, leaderPoints(rows), eventId)
     : null;
+  const comparison = myRow && myRow.total_points != null
+    ? comparisonFor(myRow, chooseRival(rows, myRow.entry_id, input.rivalTeamId), rows, squads, players, bootstrap.events, fixtures)
+    : outsideRow && outsideSquad && outsideSquad.missing !== true
+      ? comparisonFor(
+          outsideRow,
+          rivalOutsideLeague(rows, outsideRow.entry_id, input.rivalTeamId),
+          rows,
+          [...squads, outsideSquad],
+          players,
+          bootstrap.events,
+          fixtures,
+        )
+      : null;
+  const subject = myRow ?? outsideRow;
   const recommendations = transferAndChipPlan({
-    myTeamKnown: input.myTeamId != null,
+    myTeamKnown: subject != null,
     rank: myRow?.rank ?? null,
-    gapToFirst: myRow?.gap_to_first ?? null,
+    gapToFirst: subject?.gap_to_first ?? null,
     cushionOverSecond: myRow?.cushion_over_second ?? null,
-    chipsRemaining: myRow?.chips_remaining ?? [],
+    chipsRemaining: subject?.chips_remaining ?? [],
     threatNames: ownership.filter((player) => player.classification === 'threat').map((player) => player.name),
     differentialNames: comparison?.my_differentials.map((player) => player.name) ?? [],
     fixtureAdvantage: comparison?.fixture_swing.advantage ?? 'unknown',
@@ -789,12 +846,13 @@ export async function fetchScoutReport(
         name: firstPage.name || `League ${input.leagueId}`,
         current_gw: bootstrap.currentEvent,
         next_gw: bootstrap.nextEvent,
-        manager_count: rows.length,
+        manager_count: unique.length,
         league_size: leagueSize,
         my_team_id: input.myTeamId,
       },
       standings: rows,
       effective_ownership: ownership,
+      my_team: myRow ? toMyTeam(myRow, true) : outsideRow ? toMyTeam(outsideRow, false) : null,
       rival_comparison: comparison,
       transfer_and_chip_plan: { recommendations },
     },
@@ -873,15 +931,93 @@ function standingOutsideSlice(input: {
     manager_name: input.entry.managerName ?? '',
     rank,
     last_rank: input.membership.entryLastRank,
-    gw_points: null,
+    gw_points: input.entry.eventPoints,
     total_points: total,
     gap_to_first: total == null || input.leaderTotal == null ? null : Math.max(0, input.leaderTotal - total),
     cushion_over_second: 0,
     is_my_team: true,
+    in_league: true,
     captain_name: known ? captainName(known, input.players) : null,
     active_chip: known ? known.activeChip : null,
     chips_used: chips.chips_used,
     chips_remaining: chips.chips_remaining,
+  };
+}
+
+function comparisonFor(
+  mine: StandingRow,
+  rivalId: number | null,
+  rows: readonly StandingRow[],
+  squads: readonly Squad[],
+  players: ReadonlyMap<number, PlayerMeta>,
+  events: readonly Gameweek[],
+  fixtures: readonly ParsedFixture[],
+): RivalComparison | null {
+  if (rivalId == null) return null;
+  const rival = rows.find((row) => row.entry_id === rivalId);
+  if (!rival) return null;
+  return buildComparison(mine, rival, squads, players, events, fixtures);
+}
+
+function rivalOutsideLeague(rows: readonly StandingRow[], myTeamId: number, requested: number | null): number | null {
+  if (requested != null) {
+    if (requested === myTeamId) return null;
+    return rows.some((row) => row.entry_id === requested) ? requested : null;
+  }
+  const leader = [...rows].sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id).find((row) => row.entry_id !== myTeamId);
+  return leader?.entry_id ?? null;
+}
+
+function leaderPoints(rows: readonly StandingRow[]): number {
+  const leader = [...rows].sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)[0];
+  return leader?.total_points ?? 0;
+}
+
+function outsideStanding(
+  entry: ParsedEntry,
+  squad: Squad,
+  players: ReadonlyMap<number, PlayerMeta>,
+  leaderTotal: number,
+  currentEvent: number | null,
+): StandingRow {
+  const known = squad.missing === true ? null : squad;
+  const chips = known
+    ? chipStatus(known.chips, known.activeChip, currentEvent)
+    : { chips_used: [] as string[], chips_remaining: [] as string[] };
+  const total = entry.overallPoints ?? 0;
+  return {
+    entry_id: entry.id,
+    team_name: entry.teamName || `Team ${entry.id}`,
+    manager_name: entry.managerName ?? '',
+    rank: 0,
+    last_rank: null,
+    gw_points: entry.eventPoints ?? 0,
+    total_points: total,
+    gap_to_first: Math.max(0, leaderTotal - total),
+    cushion_over_second: 0,
+    is_my_team: true,
+    in_league: false,
+    captain_name: known ? captainName(known, players) : null,
+    active_chip: known ? known.activeChip : null,
+    chips_used: chips.chips_used,
+    chips_remaining: chips.chips_remaining,
+  };
+}
+
+function toMyTeam(row: StandingRow, inLeague: boolean): MyTeamSummary {
+  return {
+    entry_id: row.entry_id,
+    team_name: row.team_name,
+    manager_name: row.manager_name,
+    in_league: inLeague,
+    rank: inLeague ? row.rank : null,
+    total_points: row.total_points,
+    gw_points: row.gw_points,
+    gap_to_first: row.gap_to_first,
+    captain_name: row.captain_name,
+    active_chip: row.active_chip,
+    chips_used: row.chips_used,
+    chips_remaining: row.chips_remaining,
   };
 }
 

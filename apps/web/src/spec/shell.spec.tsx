@@ -93,6 +93,10 @@ describe('sidebar shell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Leagues' }))
     expect(await screen.findByRole('heading', { name: 'Leagues' })).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · Admin')
+    expect(document.getElementById('bar')?.textContent).toContain('Admin')
+    expect(document.getElementById('bar')?.textContent).not.toContain('(Sports)')
+    expect(document.getElementById('bar')?.textContent).not.toContain('(Fantasy)')
     expect(within(document.getElementById('bar') as HTMLElement).queryByLabelText('League')).not.toBeInTheDocument()
     expect(within(document.getElementById('bar') as HTMLElement).queryByLabelText('Team')).not.toBeInTheDocument()
     expect(await screen.findByText('DDCL')).toBeInTheDocument()
@@ -114,6 +118,7 @@ describe('sidebar shell', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     await user.click(screen.getByRole('link', { name: 'Cricket' }))
     expect(await screen.findByLabelText('Team')).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · Cricket (Sports)')
   })
 
   it('opens the leagues list from the hash or the tab query', async () => {
@@ -138,14 +143,53 @@ describe('sidebar shell', () => {
       expect(shell).not.toBeNull()
       expect(screen.getByRole('link', { name: 'Cricket' })).toBeInTheDocument()
       expect(document.querySelector('.side-head svg.trophy-mark')).not.toBeNull()
+      expect(document.querySelector('.side-brand')?.textContent).toBe('PlayWithIQ')
+      const bar = document.getElementById('bar') as HTMLElement
+      expect(bar.querySelector('.wordmark')).toBeNull()
+      expect(within(bar).getByText('Cricket')).toBeInTheDocument()
+      expect(within(bar).getByText('(Sports)')).toBeInTheDocument()
+      expect(document.title).toBe('PlayWithIQ · Cricket (Sports)')
       expect(screen.queryByRole('button', { name: 'Dismiss menu' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Close menu' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Collapse navigation' }))
       expect(shell).toHaveClass('is-collapsed')
+      expect(document.getElementById('bar')?.querySelector('.wordmark')).not.toBeNull()
+      expect(within(document.getElementById('bar') as HTMLElement).getByText('(Sports)')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Expand navigation' })).toHaveAttribute('aria-expanded', 'false')
       expect(screen.queryByRole('button', { name: 'Dismiss menu' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Expand navigation' }))
       expect(shell).not.toHaveClass('is-collapsed')
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps a compact sign-in icon on mobile and hides it while the desktop sidebar is open', async () => {
+    const user = userEvent.setup()
+    const api = createApi({ demo: true })
+    const { unmount } = renderAt('/', <ScoutingPage api={api} me={null} />)
+    const bar = document.getElementById('bar') as HTMLElement
+    const icon = within(bar).getByRole('link', { name: 'Sign in' })
+    expect(icon).not.toHaveClass('btn')
+    expect(icon.querySelector('svg.user-mark')).not.toBeNull()
+    expect(bar.querySelector('a.btn')).toBeNull()
+    expect(bar.textContent).toContain('PlayWith')
+    expect(bar.textContent).toContain('(Sports)')
+    unmount()
+
+    const restore = mockMatchMedia(true)
+    try {
+      renderAt('/', <ScoutingPage api={api} me={null} />)
+      const desktopBar = document.getElementById('bar') as HTMLElement
+      expect(within(desktopBar).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
+      expect(desktopBar.querySelector('.wordmark')).toBeNull()
+      expect(desktopBar.textContent).toContain('Cricket')
+      expect(desktopBar.textContent).toContain('(Sports)')
+      expect(desktopBar.textContent).not.toContain('PlayWith')
+      expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Collapse navigation' }))
+      expect(desktopBar.querySelector('.wordmark')).not.toBeNull()
+      expect(within(desktopBar).queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument()
     } finally {
       restore()
     }

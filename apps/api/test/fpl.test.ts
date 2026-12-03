@@ -527,14 +527,29 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
   const guest = await app.request('/api/fpl/leagues/7/scout');
   assert.equal(guest.status, 200);
   assert.equal(guest.headers.get('cache-control'), 'public, max-age=300');
-  const guestBody = await guest.json() as { league: { my_team_id: null }; rival_comparison: null };
+  assert.match(guest.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const guestBody = await guest.json() as {
+    access_tier: string;
+    league: { my_team_id: null; name: string };
+    standings: unknown[];
+    effective_ownership: unknown[];
+    rival_comparison: null;
+    transfer_and_chip_plan: null;
+  };
+  assert.equal(guestBody.access_tier, 'anonymous');
   assert.equal(guestBody.league.my_team_id, null);
+  assert.equal(guestBody.league.name, 'Office League');
+  assert.ok(guestBody.standings.length > 0);
+  assert.deepEqual(guestBody.effective_ownership, []);
   assert.equal(guestBody.rival_comparison, null);
+  assert.equal(guestBody.transfer_and_chip_plan, null);
 
   const scout = await app.request('/api/fpl/leagues/7/scout', { headers: auth('kunal') });
   assert.equal(scout.status, 200);
   assert.equal(scout.headers.get('cache-control'), 'private, max-age=300');
+  assert.match(scout.headers.get('vary') ?? '', /\bAuthorization\b/);
   const body = await scout.json() as {
+    access_tier: string;
     league: { id: number; name: string; current_gw: number; next_gw: number; manager_count: number; my_team_id: number };
     standings: Array<{ entry_id: number; gap_to_first: number; cushion_over_second: number; is_my_team: boolean; captain_name: string | null; active_chip: string | null; chips_used: string[]; chips_remaining: string[] }>;
     effective_ownership: Array<{ id: number; name: string; ownership_pct: number; effective_ownership_pct: number; owned_by_me: boolean; captained_by_me: boolean; rival_count: number; classification: string; team_short: string; position: string; price: number }>;
@@ -550,6 +565,9 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
     };
     transfer_and_chip_plan: { recommendations: string[] };
   };
+  assert.equal(body.access_tier, 'authenticated');
+  assert.ok(body.effective_ownership.length > 0);
+  assert.ok(body.transfer_and_chip_plan.recommendations.length > 0);
   assert.deepEqual(body.league, {
     id: 7,
     name: 'Office League',
@@ -604,11 +622,40 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
   );
   assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Triple Captain')));
 
-  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  const explicitGuest = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  assert.equal(explicitGuest.status, 200);
+  assert.match(explicitGuest.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const explicitGuestBody = await explicitGuest.json() as {
+    access_tier: string;
+    league: { my_team_id: number; name: string };
+    standings: Array<{ entry_id: number; is_my_team: boolean }>;
+    effective_ownership: unknown[];
+    rival_comparison: null;
+    transfer_and_chip_plan: null;
+  };
+  assert.equal(explicitGuestBody.access_tier, 'anonymous');
+  assert.equal(explicitGuestBody.league.my_team_id, 1);
+  assert.equal(explicitGuestBody.league.name, 'Office League');
+  assert.equal(explicitGuestBody.standings.find((row) => row.entry_id === 1)?.is_my_team, true);
+  assert.deepEqual(explicitGuestBody.effective_ownership, []);
+  assert.equal(explicitGuestBody.rival_comparison, null);
+  assert.equal(explicitGuestBody.transfer_and_chip_plan, null);
+
+  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3', { headers: auth('kunal') });
   assert.equal(explicit.status, 200);
-  const explicitBody = await explicit.json() as { league: { my_team_id: number }; rival_comparison: { rival_team: { entry_id: number } } };
+  assert.match(explicit.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const explicitBody = await explicit.json() as {
+    access_tier: string;
+    league: { my_team_id: number };
+    effective_ownership: unknown[];
+    rival_comparison: { rival_team: { entry_id: number } };
+    transfer_and_chip_plan: { recommendations: string[] };
+  };
+  assert.equal(explicitBody.access_tier, 'authenticated');
   assert.equal(explicitBody.league.my_team_id, 1);
   assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 3);
+  assert.ok(explicitBody.effective_ownership.length > 0);
+  assert.ok(explicitBody.transfer_and_chip_plan.recommendations.length > 0);
 
   const same = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=2');
   assert.equal(same.status, 400);
@@ -782,12 +829,11 @@ test('scout reports not in league only when the manager is absent from standings
     { id: 89, name: 'Other H2H', league_type: 'x', entry_rank: 2, entry_last_rank: 2, rank_count: 8, start_event: 1 },
   ];
   const { body } = await scoutLargeLeague(entry);
-  assert.equal(body.standings.some((row) => row.is_my_team), false);
-  assert.equal(body.league.league_size, null);
-  assert.match(
-    body.transfer_and_chip_plan.recommendations.join('\n'),
-    /not in this mini-league/i,
-  );
+  const report = body as typeof body & { my_team: { in_league: boolean; rank: number | null } | null };
+  assert.equal(report.standings.some((row) => row.is_my_team), false);
+  assert.equal(report.my_team?.in_league, false);
+  assert.equal(report.my_team?.rank, null);
+  assert.equal(report.league.league_size, null);
 });
 
 test('league size uses a finished standings list and omits a truncated slice without rank_count', async () => {
@@ -825,4 +871,179 @@ test('scout includes a saved team that is outside the first standings page', asy
   assert.equal(body.standings.find((row) => row.is_my_team)?.rank, 21);
   assert.ok(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=2'));
   assert.ok(fpl.calls.includes('/api/entry/2/event/15/picks/'));
+});
+
+function ipswichRoutes(): Record<string, unknown> {
+  return {
+    '/api/leagues-classic/12/standings/': {
+      league: { id: 12, name: 'Ipswich Town' },
+      standings: {
+        has_next: false,
+        results: [
+          { entry: 501, entry_name: 'Town XI', player_name: 'Alex', rank: 1, last_rank: 1, event_total: 70, total: 1600 },
+          { entry: 502, entry_name: 'Second XI', player_name: 'Blair', rank: 2, last_rank: 2, event_total: 40, total: 1500 },
+        ],
+      },
+    },
+    '/api/bootstrap-static/': {
+      teams: [
+        { id: 1, short_name: 'ARS' },
+        { id: 2, short_name: 'MCI' },
+      ],
+      elements: [
+        { id: 101, web_name: 'Salah', team: 1, element_type: 3, form: '8.5', now_cost: 145 },
+        { id: 102, web_name: 'Haaland', team: 2, element_type: 4, form: '7.5', now_cost: 150 },
+        { id: 103, web_name: 'Palmer', team: 1, element_type: 3, form: '9.1', now_cost: 108 },
+      ],
+      events: [
+        { id: 15, is_current: true, is_next: false, finished: false },
+        { id: 16, is_current: false, is_next: true, finished: false },
+        { id: 17, is_current: false, is_next: false, finished: false },
+        { id: 18, is_current: false, is_next: false, finished: false },
+      ],
+    },
+    '/api/fixtures/': [
+      { event: 16, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 5 },
+      { event: 17, team_h: 2, team_a: 1, team_h_difficulty: 4, team_a_difficulty: 2 },
+      { event: 18, team_h: 1, team_a: 9, team_h_difficulty: 2, team_a_difficulty: 2 },
+    ],
+    '/api/entry/501/event/15/picks/': {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 1, is_captain: false, position: 1 },
+        { element: 102, multiplier: 2, is_captain: true, position: 2 },
+      ],
+    },
+    '/api/entry/502/event/15/picks/': {
+      active_chip: null,
+      picks: [{ element: 101, multiplier: 2, is_captain: true, position: 1 }],
+    },
+    '/api/entry/501/history/': { chips: [] },
+    '/api/entry/502/history/': { chips: [] },
+    '/api/entry/6981430/': {
+      id: 6981430,
+      name: 'Kalya19',
+      player_first_name: 'Kunal',
+      player_last_name: 'Ugale',
+      summary_overall_points: 1400,
+      summary_event_points: 55,
+      summary_overall_rank: 250000,
+    },
+    '/api/entry/6981430/event/15/picks/': {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 2, is_captain: true, position: 1 },
+        { element: 103, multiplier: 1, is_captain: false, position: 2 },
+      ],
+    },
+    '/api/entry/6981430/history/': { chips: [{ name: 'bboost', event: 4 }] },
+  };
+}
+
+test('authenticated scout loads myTeamId 6981430 when it is outside league 12', async () => {
+  const fpl = new ScriptedFpl(ipswichRoutes());
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: 6981430,
+    team_name: 'Kalya19',
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [12],
+  });
+
+  const guest = await app.request('/api/fpl/leagues/12/scout?myTeamId=6981430');
+  assert.equal(guest.status, 200);
+  const guestBody = await guest.json() as { access_tier: string; my_team: null; rival_comparison: null; standings: Array<{ is_my_team: boolean }> };
+  assert.equal(guestBody.access_tier, 'anonymous');
+  assert.equal(guestBody.my_team, null);
+  assert.equal(guestBody.rival_comparison, null);
+  assert.equal(guestBody.standings.some((row) => row.is_my_team), false);
+  assert.equal(fpl.calls.some((path) => path.includes('/api/entry/6981430')), false);
+
+  const scout = await app.request('/api/fpl/leagues/12/scout', { headers: auth('kunal') });
+  assert.equal(scout.status, 200);
+  const body = await scout.json() as {
+    access_tier: string;
+    league: { id: number; name: string; my_team_id: number; manager_count: number };
+    standings: Array<{ entry_id: number; is_my_team: boolean }>;
+    my_team: {
+      entry_id: number;
+      team_name: string;
+      manager_name: string;
+      in_league: boolean;
+      rank: number | null;
+      gap_to_first: number;
+      chips_remaining: string[];
+      chips_used: string[];
+      captain_name: string | null;
+    };
+    effective_ownership: Array<{ id: number; name: string; ownership_pct: number; effective_ownership_pct: number; owned_by_me: boolean; captained_by_me: boolean; classification: string }>;
+    rival_comparison: {
+      points_gap: number;
+      my_team: { entry_id: number; in_league?: boolean };
+      rival_team: { entry_id: number };
+      shared_players: Array<{ name: string }>;
+      my_differentials: Array<{ name: string }>;
+      rival_differentials: Array<{ name: string }>;
+      captain_shield_vs_sword: { shield_pick: { name: string }; sword_pick: { name: string }; reasoning: string };
+      fixture_swing: { gameweeks: number[]; my_avg_fdr: number; rival_avg_fdr: number; advantage: string };
+    };
+    transfer_and_chip_plan: { recommendations: string[] };
+  };
+  assert.equal(body.access_tier, 'authenticated');
+  assert.equal(body.league.id, 12);
+  assert.equal(body.league.name, 'Ipswich Town');
+  assert.equal(body.league.my_team_id, 6981430);
+  assert.equal(body.league.manager_count, 2);
+  assert.equal(body.standings.some((row) => row.is_my_team), false);
+  assert.equal(body.my_team.entry_id, 6981430);
+  assert.equal(body.my_team.team_name, 'Kalya19');
+  assert.equal(body.my_team.manager_name, 'Kunal Ugale');
+  assert.equal(body.my_team.in_league, false);
+  assert.equal(body.my_team.rank, null);
+  assert.equal(body.my_team.gap_to_first, 200);
+  assert.equal(body.my_team.captain_name, 'Salah');
+  assert.deepEqual(body.my_team.chips_used, ['bboost']);
+  assert.deepEqual(body.my_team.chips_remaining, ['wildcard', 'wildcard', 'freehit', '3xc']);
+  assert.ok(fpl.calls.includes('/api/entry/6981430/'));
+  assert.ok(fpl.calls.includes('/api/entry/6981430/event/15/picks/'));
+  assert.ok(fpl.calls.includes('/api/entry/6981430/history/'));
+
+  const salah = body.effective_ownership.find((player) => player.id === 101);
+  const haaland = body.effective_ownership.find((player) => player.id === 102);
+  const palmer = body.effective_ownership.find((player) => player.id === 103);
+  assert.equal(salah?.ownership_pct, 100);
+  assert.equal(salah?.effective_ownership_pct, 150);
+  assert.equal(salah?.owned_by_me, true);
+  assert.equal(salah?.captained_by_me, true);
+  assert.equal(salah?.classification, 'shield');
+  assert.equal(haaland?.owned_by_me, false);
+  assert.equal(haaland?.classification, 'threat');
+  assert.equal(palmer?.owned_by_me, true);
+  assert.equal(palmer?.captained_by_me, false);
+  assert.equal(palmer?.ownership_pct, 0);
+
+  assert.equal(body.rival_comparison.rival_team.entry_id, 501);
+  assert.equal(body.rival_comparison.my_team.entry_id, 6981430);
+  assert.equal(body.rival_comparison.my_team.in_league, false);
+  assert.equal(body.rival_comparison.points_gap, -200);
+  assert.deepEqual(body.rival_comparison.shared_players.map((player) => player.name), ['Salah']);
+  assert.deepEqual(body.rival_comparison.my_differentials.map((player) => player.name), ['Palmer']);
+  assert.deepEqual(body.rival_comparison.rival_differentials.map((player) => player.name), ['Haaland']);
+  assert.equal(body.rival_comparison.captain_shield_vs_sword.shield_pick.name, 'Salah');
+  assert.equal(body.rival_comparison.captain_shield_vs_sword.sword_pick.name, 'Palmer');
+  assert.match(body.rival_comparison.captain_shield_vs_sword.reasoning, /You trail by 200/);
+  assert.deepEqual(body.rival_comparison.fixture_swing.gameweeks, [16, 17, 18]);
+  assert.equal(body.rival_comparison.fixture_swing.my_avg_fdr, 2);
+  assert.equal(body.rival_comparison.fixture_swing.rival_avg_fdr, 4.5);
+  assert.equal(body.rival_comparison.fixture_swing.advantage, 'mine');
+  assert.equal(body.transfer_and_chip_plan.recommendations[0], 'The gap to first is 200. Copying the template will not close it.');
+  assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Wildcard')));
+  assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Triple Captain')));
+  assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('wildcard, freehit, 3xc')));
+
+  const explicit = await app.request('/api/fpl/leagues/12/scout?rivalTeamId=502', { headers: auth('kunal') });
+  assert.equal(explicit.status, 200);
+  const explicitBody = await explicit.json() as { rival_comparison: { rival_team: { entry_id: number } } };
+  assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 502);
 });

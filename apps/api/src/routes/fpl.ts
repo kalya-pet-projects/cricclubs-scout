@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../app-env.ts';
 import { FplHttpError, FplUnavailable, sharedFplClient, type FplClient } from '../fpl/client.ts';
-import { fetchScoutReport, parseEntry, profileResponse, type ScoutFailure } from '../fpl/scout.ts';
+import { fetchScoutReport, parseEntry, profileResponse, type ScoutFailure, type ScoutReport } from '../fpl/scout.ts';
 import { StoreError } from '../store/types.ts';
 import type { AccessClaims } from '../types.ts';
 
@@ -76,6 +76,7 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
   });
 
   routes.get('/leagues/:leagueId/scout', async (c) => {
+    c.header('Vary', 'Authorization');
     const leagueId = queryInt(c.req.param('leagueId'));
     if (typeof leagueId !== 'number') return jsonError(c, 400, 'invalid_league_id');
     const myTeamQuery = queryInt(c.req.query('myTeamId'));
@@ -90,14 +91,16 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
       myTeamId = resolved;
     }
 
+    const tier = c.get('claims') ? 'authenticated' : 'anonymous';
     const result = await fetchScoutReport(fpl, {
       leagueId,
       myTeamId,
       rivalTeamId: rivalQuery,
+      authenticated: tier === 'authenticated',
     });
     if (!result.ok) return jsonError(c, scoutStatus(result.error), scoutCode(result.error));
     c.header('Cache-Control', result.report.league.my_team_id == null ? SCOUT_PUBLIC_CACHE : SCOUT_PRIVATE_CACHE);
-    return c.json(result.report);
+    return c.json(scoutPayload(result.report, tier));
   });
 
   return routes;
@@ -111,6 +114,21 @@ function scoutStatus(error: ScoutFailure): 400 | 404 | 502 {
 
 function scoutCode(error: ScoutFailure): string {
   return error;
+}
+
+/**
+ * Anonymous readers keep the public mini-league preview. Ownership, the rival
+ * scout, and the transfer plan are removed here so the lock is not only visual.
+ */
+export function scoutPayload(report: ScoutReport, tier: 'authenticated' | 'anonymous') {
+  if (tier === 'authenticated') return { ...report, access_tier: tier };
+  return {
+    ...report,
+    access_tier: tier,
+    effective_ownership: [],
+    rival_comparison: null,
+    transfer_and_chip_plan: null,
+  };
 }
 
 async function readEntry(client: FplClient, teamId: number) {

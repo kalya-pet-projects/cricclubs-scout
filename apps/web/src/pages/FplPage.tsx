@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { fplApi, type FplApi, type FplDiscoveredLeague, type FplProfileResponse, type ScoutReport, type StandingRow } from '../api/fpl'
 import type { Me } from '../api/types'
-import { FplReport, type FplTab } from '../components/FplReport'
+import { FplLeagueHeader, FplReport, type FplTab } from '../components/FplReport'
 import { Shell } from '../components/Shell'
 import {
   FPL_LEAGUE_KEY,
+  SAMPLE_LEAGUE_ID,
   defaultLeagueId,
   defaultRivalId,
   fplErrorMessage,
-  formatRank,
   initialLeagueId,
   leagueLabel,
   parsePositiveInt,
@@ -41,6 +41,7 @@ export function FplPage({
   const [guestTeamId, setGuestTeamId] = useState<number | null>(null)
   const [previewLeagues, setPreviewLeagues] = useState<FplDiscoveredLeague[]>([])
   const scoutSeq = useRef(0)
+  const closePanel = useCallback(() => setPanel(null), [])
   const signedIn = me != null
   const activeLeague = signedIn ? leagueId : guestLeague
   const profileTeamId = profile?.profile?.fpl_team_id ?? null
@@ -183,18 +184,18 @@ export function FplPage({
   }
 
   const picks = showBar ? (
-    <FplPicks
+    <FplSelects
       leagues={leagues}
       leagueId={activeLeague}
       standings={report?.standings ?? []}
-      leagueSize={report?.league.league_size ?? null}
       mine={mine}
       rivalId={selectedRival}
       onLeague={chooseLeague}
       onRival={chooseRival}
-      panel={panel}
-      onPanel={next => setPanel(current => current === next ? null : next)}
     />
+  ) : null
+  const actions = showBar ? (
+    <FplActions panel={panel} onPanel={next => setPanel(current => current === next ? null : next)} />
   ) : null
 
   const guestPrompt = !signedIn && guestLeague == null
@@ -204,7 +205,7 @@ export function FplPage({
     <Shell me={me} onSignOut={onSignOut} picks={picks}>
       {profileError ? <div className="msg" role="alert">{profileError}</div> : null}
       {reportError ? <div className="msg" role="alert">{reportError}</div> : null}
-      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} /> : null}
+      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} onClose={closePanel} /> : null}
       {panel === 'settings' ? (
         <SettingsForm
           key={`${profileTeamId ?? 'guest'}-${guestTeamId ?? 'none'}`}
@@ -212,6 +213,7 @@ export function FplPage({
           guest={!signedIn}
           guestTeamId={guestTeamId}
           onSave={saveSettings}
+          onClose={closePanel}
         />
       ) : null}
       {!signedIn ? <GuestSignIn /> : null}
@@ -233,13 +235,21 @@ export function FplPage({
         </main>
       ) : null}
       {activeLeague != null && reportLoading && !report ? <Loading label="Loading the mini-league" /> : null}
+      {showBar ? (
+        <FplLeagueHeader
+          refreshing={Boolean(report) && reportLoading}
+          tab={report ? tab : null}
+          actions={actions}
+          guest={!signedIn}
+          onTab={setTab}
+        />
+      ) : null}
       {report ? (
         <FplReport
           report={report}
           tab={tab}
-          refreshing={reportLoading}
-          signedIn={signedIn}
-          onTab={setTab}
+          guest={!signedIn}
+          teamLinked={linked}
           onScoutRival={chooseRival}
         />
       ) : null}
@@ -247,34 +257,30 @@ export function FplPage({
   )
 }
 
-function FplPicks({
+function FplSelects({
   leagues,
   leagueId,
   standings,
-  leagueSize,
   mine,
   rivalId,
-  panel,
   onLeague,
   onRival,
-  onPanel,
 }: {
   leagues: readonly FplDiscoveredLeague[]
   leagueId: number | null
   standings: readonly StandingRow[]
-  leagueSize: number | null
   mine: StandingRow | undefined
   rivalId: number | null
-  panel: 'add' | 'settings' | null
   onLeague: (id: number) => void
   onRival: (id: number) => void
-  onPanel: (panel: 'add' | 'settings') => void
 }) {
   const rivals = standings.filter(row => !row.is_my_team).sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)
   return (
     <div className="fpl-picks">
       <div className="pick-field">
-        <label className="pick-k" htmlFor="fpl-league">Mini-league</label>
+        <div className="fpl-kicker">
+          <label className="pick-k" htmlFor="fpl-league">Mini-league</label>
+        </div>
         <select
           id="fpl-league"
           value={leagueId ?? ''}
@@ -291,9 +297,6 @@ function FplPicks({
           <label className="pick-k" htmlFor="fpl-rival">Manager / Rival</label>
           <span className="my-pill">My Team</span>
         </div>
-        <div className="fpl-myline">
-          <span>{mine ? `${mine.team_name} · ${formatRank(mine.rank, leagueSize)} ${mine.manager_name}` : 'Not in this mini-league'}</span>
-        </div>
         <select
           id="fpl-rival"
           value={rivalId ?? ''}
@@ -307,14 +310,25 @@ function FplPicks({
           {rivals.map(row => <option key={row.entry_id} value={row.entry_id}>{rivalLabel(row)}</option>)}
         </select>
       </div>
-      <div className="fpl-actions">
-        <button type="button" className="ghost" aria-expanded={panel === 'add'} onClick={() => onPanel('add')}>
-          + Add Mini-League ID
-        </button>
-        <button type="button" className="ghost" aria-expanded={panel === 'settings'} onClick={() => onPanel('settings')}>
-          Team ID / Settings
-        </button>
-      </div>
+    </div>
+  )
+}
+
+function FplActions({
+  panel,
+  onPanel,
+}: {
+  panel: 'add' | 'settings' | null
+  onPanel: (panel: 'add' | 'settings') => void
+}) {
+  return (
+    <div className="fpl-actions">
+      <button type="button" className="ghost" aria-expanded={panel === 'add'} onClick={() => onPanel('add')}>
+        + Add Mini-League ID
+      </button>
+      <button type="button" className="ghost" aria-expanded={panel === 'settings'} onClick={() => onPanel('settings')}>
+        Team ID / Settings
+      </button>
     </div>
   )
 }
@@ -366,13 +380,25 @@ function GuestPreviewForm({ onPreview }: { onPreview: (leagueId: number, teamId:
       <form className="card fpl-onboard" onSubmit={submit}>
         <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
         <h1>Preview a <span>mini-league</span></h1>
-        <p className="hint">Public mini-league standings load without an account. A team id personalises the rival scout.</p>
+        <p className="hint">Public mini-league standings load without an account. A team id highlights your row.</p>
         <label htmlFor="guest-league">Mini-league ID</label>
         <input id="guest-league" inputMode="numeric" autoComplete="off" value={league} onChange={event => setLeague(event.target.value)} />
         <label htmlFor="guest-team">Team ID</label>
         <input id="guest-team" inputMode="numeric" autoComplete="off" placeholder="Optional" value={team} onChange={event => setTeam(event.target.value)} />
         {error ? <div className="msg" role="alert">{error}</div> : null}
-        <button className="btn" type="submit">Preview mini-league</button>
+        <div className="fpl-guest-actions">
+          <button className="btn" type="submit">Preview mini-league</button>
+          <button
+            className="ghost"
+            type="button"
+            onClick={() => {
+              setError(null)
+              onPreview(SAMPLE_LEAGUE_ID, null)
+            }}
+          >
+            Try a sample league
+          </button>
+        </div>
       </form>
     </main>
   )
@@ -386,10 +412,49 @@ function GuestSignIn() {
   )
 }
 
-function AddLeagueForm({ guest, onAdd }: { guest: boolean; onAdd: (id: number) => Promise<void> }) {
+function FplDialog({
+  labelId,
+  onClose,
+  children,
+}: {
+  labelId: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previous
+    }
+  }, [onClose])
+
   return (
-    <div className="fpl-sheet">
+    <div className="fpl-dialog-back" onClick={onClose}>
+      <div
+        className="fpl-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelId}
+        onClick={event => event.stopPropagation()}
+      >
+        <button type="button" className="fpl-dialog-x" aria-label="Close" onClick={onClose}>×</button>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function AddLeagueForm({ guest, onAdd, onClose }: { guest: boolean; onAdd: (id: number) => Promise<void>; onClose: () => void }) {
+  return (
+    <FplDialog labelId="add-league-title" onClose={onClose}>
       <IdForm
+        titleId="add-league-title"
         title={guest ? 'Preview another mini-league' : 'Add a mini-league'}
         lede={guest ? 'Sign in to pin this league to your account.' : 'The id is pinned to your FPL profile.'}
         fieldLabel="Mini-league ID"
@@ -397,7 +462,7 @@ function AddLeagueForm({ guest, onAdd }: { guest: boolean; onAdd: (id: number) =
         submitLabel="Add mini-league"
         onSubmit={onAdd}
       />
-    </div>
+    </FplDialog>
   )
 }
 
@@ -406,11 +471,13 @@ function SettingsForm({
   guest,
   guestTeamId,
   onSave,
+  onClose,
 }: {
   profile: FplProfileResponse | null
   guest: boolean
   guestTeamId: number | null
   onSave: (teamId: number | null, pins: number[]) => Promise<void>
+  onClose: () => void
 }) {
   const starting = profile?.profile?.fpl_team_id ?? guestTeamId
   const [team, setTeam] = useState(starting ? String(starting) : '')
@@ -447,9 +514,9 @@ function SettingsForm({
   }
 
   return (
-    <div className="fpl-sheet">
+    <FplDialog labelId="fpl-settings-title" onClose={onClose}>
       <form className="card fpl-onboard" onSubmit={submit}>
-        <h2>Team ID / Settings</h2>
+        <h2 id="fpl-settings-title">Team ID / Settings</h2>
         <label htmlFor="settings-team">FPL Team ID</label>
         <input id="settings-team" inputMode="numeric" autoComplete="off" value={team} onChange={event => setTeam(event.target.value)} />
         {guest ? null : (
@@ -470,12 +537,13 @@ function SettingsForm({
         {error ? <div className="msg" role="alert">{error}</div> : null}
         <button className="btn" type="submit" disabled={busy}>Save settings</button>
       </form>
-    </div>
+    </FplDialog>
   )
 }
 
 function IdForm({
   title,
+  titleId,
   lede,
   fieldLabel,
   fieldId,
@@ -483,6 +551,7 @@ function IdForm({
   onSubmit,
 }: {
   title: ReactNode
+  titleId?: string
   lede: string
   fieldLabel: string
   fieldId: string
@@ -514,7 +583,7 @@ function IdForm({
   return (
     <form className="card fpl-onboard" onSubmit={submit}>
       <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
-      <h1>{title}</h1>
+      <h1 id={titleId}>{title}</h1>
       <p className="hint">{lede}</p>
       <label htmlFor={fieldId}>{fieldLabel}</label>
       <input id={fieldId} inputMode="numeric" autoComplete="off" value={value} onChange={event => setValue(event.target.value)} />

@@ -128,7 +128,15 @@ describe('guest scouting', () => {
 
     const bar = document.getElementById('bar')
     expect(bar).not.toBeNull()
-    expect(within(bar as HTMLElement).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin')
+    const signIn = within(bar as HTMLElement).getByRole('link', { name: 'Sign in' })
+    expect(signIn).toHaveAttribute('href', '/signin')
+    expect(signIn).not.toHaveClass('btn')
+    expect(signIn.querySelector('svg')).not.toBeNull()
+    expect(signIn.textContent?.trim()).toBe('')
+    expect((bar as HTMLElement).querySelector('a.btn')).toBeNull()
+    expect(document.title).toBe('PlayWithIQ · Cricket (Sports)')
+    expect((bar as HTMLElement).textContent).toContain('(Sports)')
+    expect(document.querySelector('.side-brand')?.textContent).toBe('PlayWithIQ')
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     const nav = screen.getByRole('complementary', { name: 'Primary' })

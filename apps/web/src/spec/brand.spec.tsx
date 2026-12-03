@@ -8,6 +8,7 @@ import manifest from '../../public/manifest.json'
 import { createApi } from '../api/client'
 import { demoMe } from '../api/mock'
 import { Brand } from '../components/ui'
+import { activeSport, sportDocumentTitle } from '../lib/sports'
 import { ScoutingPage } from '../pages/ScoutingPage'
 
 describe('PlayWithIQ brand', () => {
@@ -16,8 +17,9 @@ describe('PlayWithIQ brand', () => {
     const mark = document.querySelector('svg.trophy-mark')
     expect(mark).not.toBeNull()
     expect(mark?.innerHTML).toContain('#7ce81a')
-    expect(mark?.innerHTML).toContain('#2fd27a')
-    expect(mark?.innerHTML).toContain('evenodd')
+    expect(mark?.innerHTML).toContain('#52d11a')
+    expect(mark?.innerHTML).toContain('#ffffff')
+    expect(mark?.innerHTML).toContain('#07130e')
     expect(screen.getByText('PlayWith')).toBeInTheDocument()
     expect(screen.getByText('IQ')).toBeInTheDocument()
     expect(document.querySelector('.wm-play')).toHaveTextContent('PlayWith')
@@ -28,11 +30,22 @@ describe('PlayWithIQ brand', () => {
     expect(html).toContain('<title>PlayWithIQ — Play, AI Scout, Get Better, Win</title>')
     expect(html).toContain('href="/favicon.svg"')
     expect(favicon).toContain('#7ce81a')
-    expect(favicon).toContain('#2fd27a')
-    expect(favicon).toContain('evenodd')
+    expect(favicon).toContain('#52d11a')
+    expect(favicon).toContain('#07130e')
+    expect(favicon).toContain('#ffffff')
     expect(manifest.name).toBe('PlayWithIQ')
     expect(manifest.short_name).toBe('PlayWithIQ')
     expect(manifest.icons.some(icon => icon.src.includes('favicon.svg'))).toBe(true)
+  })
+
+  it('names each sport for the header and the document title', () => {
+    expect(sportDocumentTitle(activeSport('/'))).toBe('PlayWithIQ · Cricket (Sports)')
+    expect(sportDocumentTitle(activeSport('/soon/baseball'))).toBe('PlayWithIQ · Baseball (Sports)')
+    expect(sportDocumentTitle(activeSport('/fpl'))).toBe('PlayWithIQ · FPL (Fantasy)')
+    expect(sportDocumentTitle(activeSport('/fantasy/premier-league'))).toBe('PlayWithIQ · FPL (Fantasy)')
+    expect(sportDocumentTitle(activeSport('/soon/champions-league'))).toBe('PlayWithIQ · UCL (Fantasy)')
+    expect(sportDocumentTitle(activeSport('/soon/nfl'))).toBe('PlayWithIQ · NFL (Fantasy)')
+    expect(sportDocumentTitle(activeSport('/admin'))).toBe('PlayWithIQ · Admin')
   })
 })
 
@@ -57,12 +70,17 @@ describe('multi-sport sidebar and footer', () => {
     )
 
     expect(await screen.findByLabelText('Team')).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · Cricket (Sports)')
+    expect(document.querySelector('.side-brand')?.textContent).toBe('PlayWithIQ')
+    expect(document.getElementById('bar')?.textContent).toContain('Cricket')
+    expect(document.getElementById('bar')?.textContent).toContain('(Sports)')
     expect(screen.getByLabelText('League')).toBeInTheDocument()
     expect(screen.getByText('© 2026 PlayWithIQ')).toBeInTheDocument()
     expect(screen.getByText('PLAY • AI SCOUT • GET BETTER • WIN')).toBeInTheDocument()
-    const bolt = document.querySelector('footer .bolt-stepper')
-    expect(bolt).not.toBeNull()
-    expect(bolt?.querySelectorAll('path')).toHaveLength(3)
+    const footer = document.querySelector('footer.app-foot')
+    expect(footer?.querySelector('.bolt-stepper')).toBeNull()
+    expect(footer?.firstElementChild).toHaveClass('foot-copy')
+    expect(footer?.lastElementChild).toHaveClass('foot-tag')
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     expect(screen.getByRole('button', { name: 'Sports Leagues' })).toHaveAttribute('aria-expanded', 'true')
@@ -84,6 +102,7 @@ describe('multi-sport sidebar and footer', () => {
 
     await user.click(screen.getByRole('link', { name: 'Baseball Soon' }))
     expect(await screen.findByRole('heading', { name: 'Coming Soon — Baseball scouting' })).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · Baseball (Sports)')
     expect(screen.getByText('Batting')).toBeInTheDocument()
     expect(screen.getByText('Pitching')).toBeInTheDocument()
     expect(screen.getByText('Ballparks')).toBeInTheDocument()
@@ -96,6 +115,9 @@ describe('multi-sport sidebar and footer', () => {
     expect(screen.getByRole('link', { name: 'Cricket' })).not.toHaveAttribute('aria-current')
     await user.click(screen.getByRole('link', { name: 'Premier League (EPL)' }))
     expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · FPL (Fantasy)')
+    expect(document.getElementById('bar')?.textContent).toContain('FPL')
+    expect(document.getElementById('bar')?.textContent).toContain('(Fantasy)')
     expect(screen.getByText(/fantasy\.premierleague\.com\/entry\/<ID>\/event/)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Coming Soon — Premier League fantasy' })).not.toBeInTheDocument()
 
@@ -105,6 +127,7 @@ describe('multi-sport sidebar and footer', () => {
     expect(screen.getByRole('link', { name: 'Cricket' })).not.toHaveAttribute('aria-current')
     await user.click(screen.getByRole('link', { name: 'UEFA Champions League Soon' }))
     expect(await screen.findByRole('heading', { name: 'Coming Soon — Champions League fantasy' })).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · UCL (Fantasy)')
     expect(screen.getByText('Fixture Difficulty')).toBeInTheDocument()
     expect(screen.getByText('Form & Projections')).toBeInTheDocument()
     expect(screen.getByText('Transfer/Waiver Targets')).toBeInTheDocument()
@@ -113,11 +136,13 @@ describe('multi-sport sidebar and footer', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     await user.click(screen.getByRole('link', { name: 'American Football (NFL) Soon' }))
     expect(await screen.findByRole('heading', { name: 'Coming Soon — NFL fantasy' })).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · NFL (Fantasy)')
     expect(screen.getByText('PLAY • AI SCOUT • GET BETTER • WIN')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     await user.click(screen.getByRole('link', { name: 'Cricket' }))
     expect(await screen.findByLabelText('Team')).toBeInTheDocument()
+    expect(document.title).toBe('PlayWithIQ · Cricket (Sports)')
     expect(screen.getByLabelText('League')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /Coming Soon/ })).not.toBeInTheDocument()
   })
