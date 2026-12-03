@@ -631,3 +631,27 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
   flex-direction: column;
   gap: 6px;
 }
+
+.claim-form .field,
+.claim-conflict .field,
+.claim-form label,
+.claim-conflict label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.claim-form input,
+.claim-form select,
+.claim-form textarea,
+.claim-conflict input,
+.claim-conflict select,
+.claim-conflict textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.claim-form .hint,
+.claim-conflict .hint {
+  display: block;
+}
