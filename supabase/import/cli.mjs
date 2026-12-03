@@ -76,7 +76,7 @@ function insertSql(table, columns, rows, conflict, updates) {
 const TABLE_SQL = [
   ['leagues', ['id', 'cc_code', 'cc_league_id', 'name', 'rules'], '(cc_code)', ['cc_league_id', 'name', 'rules']],
   ['seasons', ['id', 'league_id', 'cc_series_id', 'name', 'slot'], '(league_id, cc_series_id)', ['name', 'slot']],
-  ['teams', ['id', 'league_id', 'cc_team_id', 'canonical_name', 'slug'], '(league_id, slug)', ['cc_team_id', 'canonical_name']],
+  ['teams', ['id', 'league_id', 'cc_team_id', 'canonical_name', 'slug', 'logo_url'], '(league_id, slug)', ['cc_team_id', 'canonical_name', 'logo_url']],
   ['team_aliases', ['team_id', 'alias', 'season_id'], '(team_id, alias)', ['season_id']],
   ['players', ['id', 'league_id', 'cc_player_id', 'canonical_name'], '(id)', ['cc_player_id', 'canonical_name']],
   ['player_aliases', ['player_id', 'alias', 'team_id', 'source'], '(player_id, alias, team_id)', ['source']],

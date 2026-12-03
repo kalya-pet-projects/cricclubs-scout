@@ -25,12 +25,13 @@ import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult }
  *   requested_league, requested_team, created_at, updated_at)
  * admin_grants(user_id, league_id, team_id, is_tagged, scope, granted_by, granted_at)
  * leagues(id, cc_code, cc_league_id, name, rules)
- * teams(id, league_id, cc_team_id, canonical_name, slug)
+ * teams(id, league_id, cc_team_id, canonical_name, slug, logo_url)
  * team_scouting_snapshots(id, team_id, period, view, version, payload, r2_key,
  *   source_run_id, generated_at)
  *
  * API grants stay `{ league, team, scope, is_tagged }`. `league` is `league_id`
  * and `team` is `team_id`. `teams.canonical_name` is the API team `name`.
+ * `teams.logo_url` is the API team `logo`.
  *
  * Authorization does not use the caller's Supabase JWT against RLS.
  * The API checks the access token, then reads with the service role.
@@ -49,7 +50,7 @@ const USER_COLUMNS =
   'id,email,status,role,membership_version,requested_name,requested_league,requested_team,created_at,updated_at';
 const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,granted_at';
 const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
-const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug';
+const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
 const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
 
 export function createSupabaseStoreFromEnv(url: string, serviceRoleKey: string): SupabaseStore {
@@ -311,6 +312,7 @@ function asTeam(row: Record<string, unknown>): TeamRecord {
     id: requiredString(row, 'id'),
     league_id: requiredString(row, 'league_id'),
     name: requiredString(row, 'canonical_name'),
+    logo: optionalText(row.logo_url),
   };
 }
 

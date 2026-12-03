@@ -6,9 +6,10 @@ export const DOSSIER_VARY = 'Authorization';
 /**
  * Dossier JSON envelope revision.
  * Bump when the response shape changes so a browser holding an older body
- * cannot reuse it via `If-None-Match`. `r2` is the envelope that includes `periods`.
+ * cannot reuse it via `If-None-Match`. `r2` included `periods`.
+ * `r3` adds `team.logo`.
  */
-export const DOSSIER_ENVELOPE_REVISION = 'r2';
+export const DOSSIER_ENVELOPE_REVISION = 'r3';
 
 /** FNV-1a 128-bit parameters (RFC 9923). The digest is hex, so the ETag stays comma-free. */
 const FNV_OFFSET_128 = 0x6c62272e07bb014262b821756295c58dn;

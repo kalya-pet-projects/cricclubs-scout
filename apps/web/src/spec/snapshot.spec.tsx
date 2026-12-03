@@ -22,7 +22,7 @@ describe('snapshot dossier contract', () => {
   it('maps an opponent snapshot into the UI dossier', () => {
     const dossier = normalizeDossier(opponentEnvelope(), 'chhavas')
     expect(dossier.view).toBe('opponent')
-    expect(dossier.team).toMatchObject({ id: 'chhavas', name: 'Chhavas', league_id: 'lg-ddcl' })
+    expect(dossier.team).toMatchObject({ id: 'chhavas', name: 'Chhavas', league_id: 'lg-ddcl', logo: null })
     expect(dossier.team.name).not.toBe('Team')
     expect(dossier.period).toEqual({ id: 'last5', label: 'Last 5' })
     expect(dossier.periods.map(period => period.label)).toEqual([

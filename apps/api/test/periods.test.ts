@@ -22,7 +22,7 @@ test('orderPeriods puts last5 first, seasons most recent first, and drops Both',
 test('InMemoryStore lists periods per view and prefers the view-specific snapshot', async () => {
   const store = new InMemoryStore();
   store.addLeague({ id: 'ddcl', name: 'DDCL' });
-  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas' });
+  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas', logo: null });
   for (const view of ['self', 'opponent'] as const) {
     store.putSnapshot(row('last5', view, 2));
     store.putSnapshot(row('last5', view, 9));
@@ -51,7 +51,12 @@ test('InMemoryStore lists periods per view and prefers the view-specific snapsho
 test('dossier returns team metadata, ordered periods, and keeps R13 plus cache headers', async () => {
   const { app, store, token } = createFixture();
   store.addLeague({ id: 'ddcl', name: 'DDCL' });
-  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas' });
+  store.addTeam({
+    id: 'chhavas',
+    league_id: 'ddcl',
+    name: 'Chhavas',
+    logo: 'https://media.cricclubs.com/documentsRep/teamLogos/chhavas.png',
+  });
   for (const view of ['self', 'opponent'] as const) {
     store.putSnapshot(row('last5', view, 4));
     for (const period of SEASONS) store.putSnapshot(row(period, view, 4));
@@ -71,11 +76,17 @@ test('dossier returns team metadata, ordered periods, and keeps R13 plus cache h
   assert.equal(selfRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'self', listed));
   assert.equal(opponentRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'opponent', listed));
   assert.notEqual(selfRes.headers.get('etag'), opponentRes.headers.get('etag'));
-  assert.match(selfRes.headers.get('etag') ?? '', /^"r2:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(selfRes.headers.get('etag') ?? '', /^"r3:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
 
   const self = await body(selfRes);
   const opponent = await body(opponentRes);
-  assert.deepEqual(self.team, { id: 'chhavas', name: 'Chhavas', league_id: 'ddcl', league_name: 'DDCL' });
+  assert.deepEqual(self.team, {
+    id: 'chhavas',
+    name: 'Chhavas',
+    logo: 'https://media.cricclubs.com/documentsRep/teamLogos/chhavas.png',
+    league_id: 'ddcl',
+    league_name: 'DDCL',
+  });
   assert.deepEqual(opponent.team, self.team);
   assert.deepEqual(self.periods, ['last5', ...SEASONS]);
   assert.deepEqual(opponent.periods, ['last5', ...SEASONS]);
@@ -117,7 +128,7 @@ test('dossier returns team metadata, ordered periods, and keeps R13 plus cache h
 test('dossier etag changes when periods change and the snapshot version does not', async () => {
   const { app, store, token } = createFixture();
   store.addLeague({ id: 'ddcl', name: 'DDCL' });
-  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas' });
+  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas', logo: null });
   for (const view of ['self', 'opponent'] as const) {
     store.putSnapshot(row('last5', view, 4));
     store.putSnapshot(row('DDCL Fall 2026', view, 4));
@@ -135,8 +146,8 @@ test('dossier etag changes when periods change and the snapshot version does not
   assert.equal(firstBody.version, 4);
   assert.deepEqual(firstBody.periods, ['last5', 'DDCL Fall 2026']);
   assert.deepEqual((await body(opponent)).periods, ['last5', 'DDCL Fall 2026']);
-  assert.match(firstTag ?? '', /^"r2:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
-  assert.match(opponentTag ?? '', /^"r2:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
+  assert.match(firstTag ?? '', /^"r3:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(opponentTag ?? '', /^"r3:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
   assert.notEqual(firstTag, opponentTag);
   assert.equal(first.headers.get('cache-control'), 'private, max-age=300');
   assert.equal(first.headers.get('vary'), 'Authorization, Origin');

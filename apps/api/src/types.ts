@@ -61,6 +61,8 @@ export interface TeamRecord {
   id: string;
   league_id: string;
   name: string;
+  /** Absolute logo URL, or null when the team has no logo. */
+  logo: string | null;
 }
 
 export interface DossierSnapshot {

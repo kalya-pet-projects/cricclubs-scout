@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, renderSql, run, summarize } from './cli.mjs';
-import { counts, fingerprint, normalizeStore } from './normalize.mjs';
+import { counts, fingerprint, logoUrl, normalizeStore } from './normalize.mjs';
 import { AREA_KEYS, buildSnapshots, snapshotFingerprint } from './snapshots.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -51,6 +51,54 @@ test('running the normalizer twice is deterministic', () => {
   assert.equal(first.snapshots.length, second.snapshots.length);
   assert.equal(snapshotFingerprint(first.snapshots), snapshotFingerprint(second.snapshots));
   assert.deepEqual(first.snapshots.map((row) => row.id), second.snapshots.map((row) => row.id));
+});
+
+test('team logo_url comes from league.logos and stays null when a team has none', () => {
+  const { model } = first;
+  assert.equal(logoUrl('/documentsRep/teamLogos/a.jpg'), 'https://media.cricclubs.com/documentsRep/teamLogos/a.jpg');
+  assert.equal(logoUrl('documentsRep/teamLogos/a.jpg'), 'https://media.cricclubs.com/documentsRep/teamLogos/a.jpg');
+  assert.equal(logoUrl('//media.cricclubs.com/documentsRep/teamLogos/a.jpg'), 'https://media.cricclubs.com/documentsRep/teamLogos/a.jpg');
+  assert.equal(logoUrl('//static.cricclubs.com/utilsv2/img/icons/no-image-team1.jpg'), 'https://static.cricclubs.com/utilsv2/img/icons/no-image-team1.jpg');
+  assert.equal(logoUrl('https://media.cricclubs.com/documentsRep/teamLogos/a.jpg'), 'https://media.cricclubs.com/documentsRep/teamLogos/a.jpg');
+  assert.equal(logoUrl(''), null);
+  assert.equal(logoUrl('   '), null);
+  assert.equal(logoUrl(null), null);
+
+  const leagues = new Map();
+  for (const file of [
+    'dublinanddanvillecricketleague',
+    'srcausa',
+    'nacltennisballcricket',
+    'mountainhousetracycricketassociationmtca'
+  ]) {
+    const raw = JSON.parse(readFileSync(join(dataDir, 'leagues', file, 'league.json'), 'utf8'));
+    const row = model.records.leagues.find((league) => league.cc_code === raw.code);
+    leagues.set(row.id, raw.logos || {});
+  }
+  let withLogo = 0;
+  for (const team of model.records.teams) {
+    const logos = leagues.get(team.league_id);
+    const expected = logoUrl(logos[team.canonical_name]);
+    assert.equal(team.logo_url, expected, team.canonical_name);
+    if (team.logo_url != null) {
+      withLogo += 1;
+      assert.match(team.logo_url, /^https:\/\/(media|static)\.cricclubs\.com\//);
+    }
+  }
+  assert.ok(withLogo > 0);
+
+  const ddcl = model.records.leagues.find((league) => league.cc_code === 'DublinandDanvilleCricketLeague');
+  const ddclTeams = Object.fromEntries(
+    model.records.teams.filter((team) => team.league_id === ddcl.id).map((team) => [team.canonical_name, team.logo_url])
+  );
+  assert.equal(ddclTeams.Chhavas, 'https://media.cricclubs.com/documentsRep/teamLogos/b58e53fa-5031-4279-870b-af5a75971dcb.png');
+  assert.equal(ddclTeams.Monks, null);
+  assert.equal(ddclTeams.OG, null);
+  assert.equal(ddclTeams.Dabangg, null);
+
+  const sql = renderSql(first.model, first.snapshots);
+  assert.match(sql, /logo_url = excluded\.logo_url/);
+  assert.match(sql, /insert into public\.teams \(id, league_id, cc_team_id, canonical_name, slug, logo_url\)/);
 });
 
 test('DDCL has 21 unique teams and Fall 2026 rankings stay official', () => {
@@ -263,6 +311,7 @@ test('postgres applies the import twice without changing counts', { timeout: 180
     psql(psqlBin, cluster, port, prelude);
     psql(psqlBin, cluster, port, readFileSync(join(repo, 'supabase/migrations/20261202000001_initial_schema.sql'), 'utf8'));
     psql(psqlBin, cluster, port, readFileSync(join(repo, 'supabase/migrations/20261202000002_rls_and_jwt_hook.sql'), 'utf8'));
+    psql(psqlBin, cluster, port, readFileSync(join(repo, 'supabase/migrations/20261202000004_team_logo_url.sql'), 'utf8'));
     const sql = renderSql(first.model, first.snapshots);
     writeFileSync(sqlFile, sql);
     psql(psqlBin, cluster, port, null, sqlFile);
@@ -277,6 +326,9 @@ test('postgres applies the import twice without changing counts', { timeout: 180
     assert.match(afterFirst, /both_periods\|0/);
     assert.match(afterFirst, /gold_finals\|[1-9]/);
     assert.match(afterFirst, /silver_finals\|[1-9]/);
+    assert.match(afterFirst, /chhavas_logo\|https:\/\/media\.cricclubs\.com\/documentsRep\/teamLogos\/b58e53fa-5031-4279-870b-af5a75971dcb\.png/);
+    assert.match(afterFirst, /ddcl_null_logos\|3/);
+    assert.match(afterFirst, /relative_logos\|0/);
   } finally {
     if (started) execFileSync(pgCtl, ['-D', cluster, '-w', '-m', 'immediate', 'stop'], { stdio: 'ignore' });
     rmSync(cluster, { recursive: true, force: true });
@@ -314,6 +366,26 @@ union all
 select 'silver_finals', count(*)::text
   from public.matches
   where stage = 'final' and final_label = 'Silver Cup'
+union all
+select 'chhavas_logo', coalesce((
+  select t.logo_url
+  from public.teams t
+  join public.leagues l on l.id = t.league_id
+  where l.cc_code = 'DublinandDanvilleCricketLeague'
+    and t.canonical_name = 'Chhavas'
+), '<null>')
+union all
+select 'ddcl_null_logos', count(*)::text
+  from public.teams t
+  join public.leagues l on l.id = t.league_id
+  where l.cc_code = 'DublinandDanvilleCricketLeague'
+    and t.canonical_name in ('Monks', 'OG', 'Dabangg')
+    and t.logo_url is null
+union all
+select 'relative_logos', count(*)::text
+  from public.teams
+  where logo_url is not null
+    and logo_url !~ '^https://'
 union all
 select 'players', count(*)::text from public.players
 union all

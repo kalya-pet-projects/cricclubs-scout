@@ -223,6 +223,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
         team: {
           id: team.id,
           name: team.name,
+          logo: team.logo,
           league_id: team.league_id,
           league_name: leagueName,
         },
@@ -346,6 +347,7 @@ export const app = createApp();
 interface AnnotatedTeam {
   id: string;
   name: string;
+  logo: string | null;
   league_id: string;
   view: 'self' | 'opponent';
   is_tagged: boolean;
@@ -386,6 +388,7 @@ function annotateTeam(claims: AccessClaims, team: TeamRecord): AnnotatedTeam | n
   return {
     id: team.id,
     name: team.name,
+    logo: team.logo,
     league_id: team.league_id,
     view,
     is_tagged: isTagged(claims, team.id),

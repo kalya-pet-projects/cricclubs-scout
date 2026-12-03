@@ -82,8 +82,8 @@ describe('live API client', () => {
         return json({
           league_id: 'lg-ddcl',
           teams: [
-            { id: 'falcons', name: 'Bay Area Falcons', league_id: 'lg-ddcl', view: 'self', is_tagged: true },
-            { id: 'vodoo', name: 'Vodoo Rangers', league_id: 'lg-ddcl', view: 'opponent', is_tagged: false },
+            { id: 'falcons', name: 'Bay Area Falcons', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/falcons.jpg', league_id: 'lg-ddcl', view: 'self', is_tagged: true },
+            { id: 'vodoo', name: 'Vodoo Rangers', logo: '   ', league_id: 'lg-ddcl', view: 'opponent', is_tagged: false },
           ],
         })
       }
@@ -100,6 +100,13 @@ describe('live API client', () => {
         return json({
           team_id: 'vodoo',
           league_id: 'lg-ddcl',
+          team: {
+            id: 'vodoo',
+            name: 'Vodoo Rangers',
+            logo: 'https://media.cricclubs.com/documentsRep/teamLogos/vodoo.jpg',
+            league_id: 'lg-ddcl',
+            league_name: 'DDCL',
+          },
           period: 'last5',
           view: 'opponent',
           version: 4,
@@ -121,14 +128,15 @@ describe('live API client', () => {
     expect(leagues).toEqual([{ id: 'lg-ddcl', name: 'DDCL', code: 'lg-ddcl', cc_code: 'lg-ddcl', cc_league_id: null, seasons: [] }])
 
     const teams = await api.getTeams('lg-ddcl')
-    expect(teams.map(team => ({ id: team.id, view: team.view, is_tagged: team.is_tagged, group: team.group }))).toEqual([
-      { id: 'falcons', view: 'self', is_tagged: true, group: 'mine' },
-      { id: 'vodoo', view: 'opponent', is_tagged: false, group: 'opponent' },
+    expect(teams.map(team => ({ id: team.id, logo: team.logo, view: team.view, is_tagged: team.is_tagged, group: team.group }))).toEqual([
+      { id: 'falcons', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/falcons.jpg', view: 'self', is_tagged: true, group: 'mine' },
+      { id: 'vodoo', logo: null, view: 'opponent', is_tagged: false, group: 'opponent' },
     ])
 
     const dossier = await api.getDossier('vodoo', 'last5')
     expect(dossier.view).toBe('opponent')
     expect(dossier.team.id).toBe('vodoo')
+    expect(dossier.team.logo).toBe('https://media.cricclubs.com/documentsRep/teamLogos/vodoo.jpg')
     expect(dossier.period).toEqual({ id: 'last5', label: 'Last 5' })
     expect(dossier.periods.some(period => /both/i.test(period.label) || /both/i.test(period.id))).toBe(false)
     expect(dossier.how_to_beat?.areas[0]?.title).toBe('Toss plan')

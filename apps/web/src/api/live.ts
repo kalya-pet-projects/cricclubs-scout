@@ -256,7 +256,7 @@ function normalizeTeam(raw: unknown, leagueId: string): TeamSummary {
   return {
     id: text(team.id),
     name: text(team.name),
-    logo: typeof team.logo === 'string' ? team.logo : null,
+    logo: logoUrl(team.logo),
     league_id: text(team.league_id) || leagueId,
     league_name: text(team.league_name),
     view,
@@ -290,7 +290,7 @@ export function normalizeDossier(raw: unknown, teamId: string): Dossier {
     team: {
       id: text(team.id) || text(body.team_id) || teamId,
       name: teamName,
-      logo: typeof team.logo === 'string' ? team.logo : typeof body.logo === 'string' ? body.logo : null,
+      logo: logoUrl(team.logo) ?? logoUrl(body.logo),
       league_id: text(team.league_id) || text(body.league_id),
       league_name: text(team.league_name) || text(body.league_name) || text(team.league_id) || text(body.league_id),
       league_code: text(body.league_code) || text(team.league_id) || text(body.league_id),
@@ -332,6 +332,12 @@ function statusOf(value: unknown): Status {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function logoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
 }
 
 function nullableText(value: unknown): string | null {
