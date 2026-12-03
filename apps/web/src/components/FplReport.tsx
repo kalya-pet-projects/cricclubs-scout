@@ -18,16 +18,17 @@ import {
   swingText,
   type EoFilter,
 } from '../lib/fpl'
+import { TabColorLegend } from './TabLegend'
 import { Card } from './ui'
 
 export type FplTab = 'overview' | 'standings' | 'ownership' | 'rival' | 'plan'
 
-const TABS: { id: FplTab; label: string; gated: boolean }[] = [
-  { id: 'overview', label: 'Overview', gated: false },
-  { id: 'standings', label: 'Standings', gated: false },
-  { id: 'ownership', label: 'EO & Differentials', gated: true },
-  { id: 'rival', label: 'Rival Scout', gated: true },
-  { id: 'plan', label: 'Transfer & Chip Plan', gated: true },
+const TABS: { id: FplTab; label: string; gated: boolean; ai: boolean }[] = [
+  { id: 'overview', label: 'Overview', gated: false, ai: false },
+  { id: 'standings', label: 'Standings', gated: false, ai: false },
+  { id: 'ownership', label: 'EO & Differentials', gated: true, ai: true },
+  { id: 'rival', label: 'Rival Scout', gated: true, ai: true },
+  { id: 'plan', label: 'Transfer & Chip Plan', gated: true, ai: true },
 ]
 
 const FILTERS: { id: EoFilter; label: string }[] = [
@@ -57,30 +58,33 @@ export function FplLeagueHeader({
     <div className="dock fpl-dock">
       <div className="dock-in">
         <div className="fpl-head">
-          <div className="page-tabs" role="tablist" aria-label="Mini-league sections" aria-busy={refreshing} hidden={tab == null}>
-            {tab ? TABS.map(item => {
-              const locked = Boolean(guest) && item.gated
-              const className = [tab === item.id ? 'on' : '', locked ? 'locked' : ''].filter(Boolean).join(' ')
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  id={`fpl-tab-${item.id}`}
-                  aria-selected={tab === item.id}
-                  aria-controls={`fpl-panel-${item.id}`}
-                  className={className || undefined}
-                  title={locked ? 'Sign in to unlock' : undefined}
-                  onClick={() => {
-                    onTab(item.id)
-                    window.scrollTo(0, 0)
-                  }}
-                >
-                  {item.label}
-                  {locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
-                </button>
-              )
-            }) : null}
+          <div className="tab-dock" hidden={tab == null}>
+            <div className="page-tabs" role="tablist" aria-label="Mini-league sections" aria-busy={refreshing}>
+              {tab ? TABS.map(item => {
+                const locked = Boolean(guest) && item.gated
+                const className = [tab === item.id ? 'on' : '', locked ? 'locked' : '', item.ai ? 'ai' : ''].filter(Boolean).join(' ')
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    id={`fpl-tab-${item.id}`}
+                    aria-selected={tab === item.id}
+                    aria-controls={`fpl-panel-${item.id}`}
+                    className={className || undefined}
+                    title={locked ? 'Sign in to unlock' : undefined}
+                    onClick={() => {
+                      onTab(item.id)
+                      window.scrollTo(0, 0)
+                    }}
+                  >
+                    {item.label}
+                    {locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
+                  </button>
+                )
+              }) : null}
+            </div>
+            {tab ? <TabColorLegend /> : null}
           </div>
           {refreshing ? <span className="sr">Updating</span> : null}
           {actions}

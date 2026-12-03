@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { api as defaultApi, type Api } from '../api/client'
 import type { Dossier, League, Me, TeamSummary } from '../api/types'
 import { ComingSoon } from '../components/ComingSoon'
+import { TabColorLegend } from '../components/TabLegend'
 import { ReportView } from '../components/ReportView'
 import { Shell } from '../components/Shell'
 import { TeamPicker } from '../components/TeamPicker'
@@ -207,26 +208,29 @@ function CricketScouting({ api = defaultApi, me: meProp, onSignOut }: { api?: Ap
                   </select>
                 </div>
               </div>
-              <div className="page-tabs" role="tablist" aria-label="Team sections">
-                {tabs.map(item => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    id={`tab-${item.id}`}
-                    aria-selected={tab === item.id}
-                    aria-controls="panel"
-                    className={[tab === item.id ? 'on' : '', item.locked ? 'locked' : ''].filter(Boolean).join(' ')}
-                    title={item.locked ? 'Sign in to unlock' : undefined}
-                    onClick={() => {
-                      setTab(item.id)
-                      window.scrollTo(0, 0)
-                    }}
-                  >
-                    {item.label}
-                    {item.locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
-                  </button>
-                ))}
+              <div className="tab-dock">
+                <div className="page-tabs" role="tablist" aria-label="Team sections">
+                  {tabs.map(item => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      id={`tab-${item.id}`}
+                      aria-selected={tab === item.id}
+                      aria-controls="panel"
+                      className={[tab === item.id ? 'on' : '', item.locked ? 'locked' : '', item.ai ? 'ai' : ''].filter(Boolean).join(' ')}
+                      title={item.locked ? 'Sign in to unlock' : undefined}
+                      onClick={() => {
+                        setTab(item.id)
+                        window.scrollTo(0, 0)
+                      }}
+                    >
+                      {item.label}
+                      {item.locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
+                    </button>
+                  ))}
+                </div>
+                <TabColorLegend />
               </div>
             </div>
           </div>
