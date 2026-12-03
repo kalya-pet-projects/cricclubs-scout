@@ -13,6 +13,8 @@ import type {
   NewLeague,
   PlayerClaimRecord,
   RequestPatch,
+  ScanRunRecord,
+  ScanRunStatus,
   StoredGrant,
   TeamRecord,
   TeamView,
@@ -24,6 +26,7 @@ import {
   StoreError,
   type AppStore,
   type CreateDisputeInput,
+  type CreateScanRunInput,
   type DbClient,
   type DbQuery,
   type DbResult,
@@ -54,6 +57,7 @@ export const TABLES = {
   user_fpl_profiles: 'user_fpl_profiles',
   player_profile_claims: 'player_profile_claims',
   claim_disputes: 'claim_disputes',
+  scan_runs: 'scan_runs',
 } as const;
 
 const USER_COLUMNS =
@@ -451,6 +455,100 @@ export class SupabaseStore implements AppStore {
     return asClaimDispute(result.data);
   }
 
+  async findLeagueByCodeOrId(ccCode: string, ccLeagueId?: string | null): Promise<League | null> {
+    const leagues = await this.listLeagues();
+    const upperCode = ccCode.trim().toUpperCase();
+    const clubId = (ccLeagueId ?? "").trim();
+    for (const league of leagues) {
+      const existingCode = (league.cc_code ?? league.code ?? "").trim().toUpperCase();
+      if (existingCode.length > 0 && existingCode === upperCode) return league;
+      if (clubId.length > 0 && (league.cc_league_id ?? "").trim() === clubId) return league;
+    }
+    return null;
+  }
+
+  async createScanRun(input: CreateScanRunInput): Promise<ScanRunRecord> {
+    const id = crypto.randomUUID();
+    const row = {
+      id,
+      trigger: input.trigger,
+      scope: input.scope,
+      status: input.status ?? "queued",
+      started_at: null,
+      finished_at: null,
+      guard_report: null,
+    };
+    const result = await this.client.from(TABLES.scan_runs).insert(row);
+    if (result.error) {
+      const message = result.error.message || "supabase scan_runs insert failed";
+      console.error(message);
+      throw new StoreError(message);
+    }
+    const inserted = await this.maybe(
+      this.client.from(TABLES.scan_runs).select(SCAN_RUN_COLUMNS).eq("id", id).maybeSingle(),
+    );
+    if (!inserted) throw new StoreError("scan run missing after insert");
+    return asScanRun(inserted);
+  }
+
+  async updateScanRunStatus(
+    id: string,
+    status: ScanRunStatus,
+    guardReport?: Record<string, unknown> | null,
+  ): Promise<ScanRunRecord | null> {
+    const patch: Record<string, unknown> = { status };
+    if (status === "running") patch.started_at = new Date().toISOString();
+    if (status === "promoted" || status === "failed" || status === "guard_failed") {
+      patch.finished_at = new Date().toISOString();
+    }
+    if (guardReport !== undefined) patch.guard_report = guardReport;
+    const result = await this.client.from(TABLES.scan_runs).update(patch).eq("id", id);
+    if (result.error) {
+      const message = result.error.message || "supabase scan_runs update failed";
+      console.error(message);
+      throw new StoreError(message);
+    }
+    const updated = await this.maybe(
+      this.client.from(TABLES.scan_runs).select(SCAN_RUN_COLUMNS).eq("id", id).maybeSingle(),
+    );
+    return updated ? asScanRun(updated) : null;
+  }
+
+  async listUserLeagueRequests(userId: string): Promise<ScanRunRecord[]> {
+    const rows = await this.rows(
+      this.client
+        .from(TABLES.scan_runs)
+        .select(SCAN_RUN_COLUMNS)
+        .eq("trigger", "self_serve_league")
+        .order("started_at", { ascending: false }),
+    );
+    return rows
+      .map(asScanRun)
+      .filter((run) => run.scope.requested_by === userId)
+      .sort((a, b) => {
+        const ta = String(a.scope.requested_at ?? a.started_at ?? "");
+        const tb = String(b.scope.requested_at ?? b.started_at ?? "");
+        return tb.localeCompare(ta);
+      })
+      .slice(0, 20);
+  }
+
+  async findActiveLeagueScanRun(ccCode: string): Promise<ScanRunRecord | null> {
+    const upperCode = ccCode.trim().toUpperCase();
+    const rows = await this.rows(
+      this.client
+        .from(TABLES.scan_runs)
+        .select(SCAN_RUN_COLUMNS)
+        .eq("trigger", "self_serve_league"),
+    );
+    for (const row of rows) {
+      const run = asScanRun(row);
+      if (run.status !== "queued" && run.status !== "running") continue;
+      if (String(run.scope.cc_code ?? "").trim().toUpperCase() === upperCode) return run;
+    }
+    return null;
+  }
+
   private async replaceGrants(userId: string, grants: StoredGrant[], grantedBy?: string): Promise<void> {
     await this.ok(this.client.from(TABLES.admin_grants).delete().eq('user_id', userId));
     if (grants.length === 0) return;
@@ -731,4 +829,19 @@ function userEmail(userId: string, identity?: UserIdentity): string {
 
 function byName<T extends { name: string; id: string }>(a: T, b: T): number {
   return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+const SCAN_RUN_COLUMNS = 'id, trigger, scope, status, started_at, finished_at, guard_report';
+
+function asScanRun(row: Record<string, unknown>): ScanRunRecord {
+  const status = String(row.status ?? 'queued') as ScanRunStatus;
+  return {
+    id: String(row.id ?? ''),
+    trigger: String(row.trigger ?? ''),
+    scope: isRecord(row.scope) ? row.scope : {},
+    status,
+    started_at: typeof row.started_at === 'string' ? row.started_at : null,
+    finished_at: typeof row.finished_at === 'string' ? row.finished_at : null,
+    guard_report: isRecord(row.guard_report) ? row.guard_report : null,
+  };
 }

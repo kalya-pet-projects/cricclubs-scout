@@ -1,7 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError, api as defaultApi, type Api } from '../api/client'
-import type { CricketClaim, CricketDispute, League, Me, TeamSummary } from '../api/types'
+import type {
+  CricketClaim,
+  CricketDispute,
+  League,
+  LeagueRequestRecord,
+  Me,
+  ScanRunStatus,
+  TeamSummary,
+} from '../api/types'
 import { Shell } from '../components/Shell'
 
 interface ConflictState {
@@ -9,6 +17,21 @@ interface ConflictState {
   team_id: string
   player_url: string
   message: string
+}
+
+function scanStatusLabel(status: ScanRunStatus): string {
+  switch (status) {
+    case 'queued':
+      return 'Queued'
+    case 'running':
+      return 'Scanning…'
+    case 'promoted':
+      return 'Live'
+    case 'guard_failed':
+      return 'Guard failed'
+    case 'failed':
+      return 'Failed'
+  }
 }
 
 export function CricketRequestsPage({
@@ -41,6 +64,15 @@ export function CricketRequestsPage({
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [disputeNote, setDisputeNote] = useState('')
 
+  // Add New League state
+  const [newLeagueUrl, setNewLeagueUrl] = useState('')
+  const [newLeagueName, setNewLeagueName] = useState('')
+  const [leagueRequests, setLeagueRequests] = useState<LeagueRequestRecord[]>([])
+  const [submittingLeague, setSubmittingLeague] = useState(false)
+  const [refreshingLeagues, setRefreshingLeagues] = useState(false)
+  const [leagueSuccess, setLeagueSuccess] = useState<string | null>(null)
+  const [leagueError, setLeagueError] = useState<string | null>(null)
+
   useEffect(() => {
     let cancel = false
     setLoading(true)
@@ -53,10 +85,14 @@ export function CricketRequestsPage({
         : (leagueList[0]?.id ?? '')
       setLeagueId(initialLeague)
       if (me) {
-        const mine = await api.getCricketClaims()
+        const [mine, reqs] = await Promise.all([
+          api.getCricketClaims(),
+          api.getCricketLeagueRequests(),
+        ])
         if (!cancel) {
           setClaims(mine.claims)
           setDisputes(mine.disputes)
+          setLeagueRequests(reqs.requests)
         }
       }
     })()
@@ -97,6 +133,23 @@ export function CricketRequestsPage({
     const mine = await api.getCricketClaims()
     setClaims(mine.claims)
     setDisputes(mine.disputes)
+  }
+
+  async function refreshLeagueRequests() {
+    if (!me) return
+    setRefreshingLeagues(true)
+    try {
+      const [reqs, leagueList] = await Promise.all([
+        api.getCricketLeagueRequests(),
+        api.getLeagues(),
+      ])
+      setLeagueRequests(reqs.requests)
+      setLeagues(leagueList)
+    } catch (err) {
+      setLeagueError(err instanceof Error ? err.message : 'Could not refresh league scan status.')
+    } finally {
+      setRefreshingLeagues(false)
+    }
   }
 
   async function submitClaim(event: FormEvent) {
@@ -167,6 +220,46 @@ export function CricketRequestsPage({
     }
   }
 
+  async function submitNewLeague(event: FormEvent) {
+    event.preventDefault()
+    if (!newLeagueUrl.trim()) return
+    setSubmittingLeague(true)
+    setLeagueError(null)
+    setLeagueSuccess(null)
+    try {
+      const res = await api.requestNewLeague({
+        league_url: newLeagueUrl.trim(),
+        ...(newLeagueName.trim() ? { league_name: newLeagueName.trim() } : {}),
+      })
+      setLeagueRequests(prev => [res.request, ...prev.filter(item => item.id !== res.request.id)])
+      setLeagueSuccess(
+        `Queued scan for ${res.request.league_name} (${res.request.cc_code}). It usually takes a few minutes to appear in the league picker.`,
+      )
+      setNewLeagueUrl('')
+      setNewLeagueName('')
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 409 && err.code === 'league_exists') {
+          setLeagueError(err.message || 'This league is already available in CricScout.')
+          return
+        }
+        if (err.status === 409 && err.code === 'scan_in_progress') {
+          setLeagueError(err.message || 'A scan for this league is already in progress.')
+          return
+        }
+        if (err.status === 422 && err.code === 'invalid_cricclubs_league') {
+          setLeagueError(err.message || 'That CricClubs league page was not found. Double-check the URL.')
+          return
+        }
+        setLeagueError(err.message)
+      } else {
+        setLeagueError(err instanceof Error ? err.message : 'Could not queue league scan right now.')
+      }
+    } finally {
+      setSubmittingLeague(false)
+    }
+  }
+
   return (
     <Shell me={me} onSignOut={onSignOut}>
       <main>
@@ -183,7 +276,7 @@ export function CricketRequestsPage({
 
           {!me ? (
             <div className="claim-signin">
-              <p>Sign in to claim your Cricket team and unlock self-view scouting.</p>
+              <p>Sign in to claim your Cricket team or request a new CricClubs league scan.</p>
               <Link to="/signin" className="btn">Sign in</Link>
             </div>
           ) : (
@@ -276,6 +369,89 @@ export function CricketRequestsPage({
             </>
           )}
         </section>
+
+        {me ? (
+          <section className="card claim-card" aria-label="Add a new league">
+            <div className="claim-head">
+              <div>
+                <h2>Add a new league</h2>
+                <p className="hint">
+                  Don&apos;t see your CricClubs league yet? Paste its URL to queue a live scan into CricScout.
+                </p>
+              </div>
+            </div>
+
+            {leagueSuccess ? (
+              <div className="ok claim-notice" role="status">
+                <span>{leagueSuccess}</span>
+              </div>
+            ) : null}
+            {leagueError ? <div className="msg" role="alert">{leagueError}</div> : null}
+
+            <form className="claim-form" onSubmit={submitNewLeague}>
+              <div className="field">
+                <label htmlFor="new-league-url">CricClubs league URL</label>
+                <input
+                  id="new-league-url"
+                  type="url"
+                  required
+                  value={newLeagueUrl}
+                  onChange={e => setNewLeagueUrl(e.target.value)}
+                  placeholder="https://cricclubs.com/NACL"
+                />
+                <span className="hint">
+                  Paste your league&apos;s home page URL on <code>cricclubs.com</code>.
+                </span>
+              </div>
+              <div className="field">
+                <label htmlFor="new-league-name">League name (optional)</label>
+                <input
+                  id="new-league-name"
+                  type="text"
+                  maxLength={120}
+                  value={newLeagueName}
+                  onChange={e => setNewLeagueName(e.target.value)}
+                  placeholder="Auto-detected from CricClubs if left blank"
+                />
+              </div>
+              <div className="claim-actions">
+                <button type="submit" className="btn" disabled={submittingLeague || !newLeagueUrl.trim()}>
+                  {submittingLeague ? 'Queueing scan…' : 'Add new league'}
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : null}
+
+        {me && leagueRequests.length > 0 ? (
+          <section className="card claim-list" aria-label="Your league requests">
+            <div className="claim-head">
+              <h2>Your league requests</h2>
+              <button
+                type="button"
+                className="ghost"
+                disabled={refreshingLeagues}
+                onClick={() => void refreshLeagueRequests()}
+              >
+                {refreshingLeagues ? 'Refreshing…' : 'Refresh status'}
+              </button>
+            </div>
+            <ul className="claim-rows">
+              {leagueRequests.map(req => (
+                <li key={req.id} className="claim-row">
+                  <div>
+                    <strong>{req.league_name}</strong>
+                    <span className="claim-meta">
+                      {req.cc_code ? ` · ${req.cc_code}` : ''}
+                      {req.error ? ` · ${req.error}` : ''}
+                    </span>
+                  </div>
+                  <span className={`claim-pill status-${req.status}`}>{scanStatusLabel(req.status)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {me && claims.length > 0 ? (
           <section className="card claim-list">

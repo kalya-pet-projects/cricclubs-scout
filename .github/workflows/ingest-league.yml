@@ -1,0 +1,122 @@
+name: Ingest League (Supabase)
+
+on:
+  workflow_dispatch:
+    inputs:
+      league_url:
+        description: CricClubs league URL (e.g. https://cricclubs.com/DDCL)
+        required: true
+        type: string
+      league_code:
+        description: Normalized CricClubs short code (e.g. DDCL)
+        required: true
+        type: string
+      league_name:
+        description: Optional display name for the league
+        required: false
+        type: string
+      scan_run_id:
+        description: UUID of the public.scan_runs row to update
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest-league-${{ inputs.league_code }}
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LEAGUE_URL: ${{ inputs.league_url }}
+      LEAGUE_CODE: ${{ inputs.league_code }}
+      LEAGUE_NAME: ${{ inputs.league_name }}
+      SCAN_RUN_ID: ${{ inputs.scan_run_id }}
+      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Mark scan_run as running
+        if: env.DATABASE_URL != ''
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v run_id="$SCAN_RUN_ID" <<'SQL'
+          update public.scan_runs
+             set status = 'running',
+                 started_at = coalesce(started_at, now())
+           where id = :'run_id'::uuid;
+          SQL
+
+      - name: Find Chrome
+        run: |
+          set -euo pipefail
+          candidates=(
+            /usr/bin/google-chrome
+            /usr/bin/google-chrome-stable
+            /usr/local/bin/google-chrome
+            /opt/google/chrome/chrome
+          )
+          for c in "${candidates[@]}"; do
+            if [ -x "$c" ]; then
+              echo "CHROME_PATH=$c" >> "$GITHUB_ENV"
+              "$c" --version
+              exit 0
+            fi
+          done
+          echo "Chrome not on the runner; installing google-chrome-stable"
+          sudo apt-get update
+          sudo apt-get install -y wget gnupg ca-certificates
+          wget -qO- https://dl.google.com/linux/linux_signing_key.pub | sudo gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] http://dl.google.com/linux/chrome/deb/ stable main" | sudo tee /etc/apt/sources.list.d/google-chrome.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y google-chrome-stable
+          echo "CHROME_PATH=/usr/bin/google-chrome-stable" >> "$GITHUB_ENV"
+          google-chrome-stable --version
+
+      - name: Scrape league into isolated temp store and import to Supabase
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          mkdir -p "$WORK_DIR/store" "$WORK_DIR/site"
+          export DATA_DIR="$WORK_DIR/store"
+          export SITE_DIR="$WORK_DIR/site"
+          node cli.js league "$LEAGUE_URL"
+          node cli.js scan "$LEAGUE_CODE"
+          if [ -n "${DATABASE_URL:-}" ]; then
+            node supabase/import/cli.mjs --data-dir "$DATA_DIR"
+          else
+            node supabase/import/cli.mjs --data-dir "$DATA_DIR" --dry-run
+          fi
+
+      - name: Mark scan_run as promoted
+        if: success() && env.DATABASE_URL != ''
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v run_id="$SCAN_RUN_ID" <<'SQL'
+          update public.scan_runs
+             set status = 'promoted',
+                 finished_at = now()
+           where id = :'run_id'::uuid;
+          SQL
+
+      - name: Mark scan_run as failed
+        if: failure() && env.DATABASE_URL != ''
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v run_id="$SCAN_RUN_ID" <<'SQL'
+          update public.scan_runs
+             set status = 'failed',
+                 finished_at = now(),
+                 guard_report = jsonb_build_object('error', 'ingest_workflow_failed')
+           where id = :'run_id'::uuid;
+          SQL

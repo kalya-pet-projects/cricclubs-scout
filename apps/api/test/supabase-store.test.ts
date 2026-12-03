@@ -333,6 +333,7 @@ test('TABLES and the store source use the migration names only', () => {
     user_fpl_profiles: 'user_fpl_profiles',
     player_profile_claims: 'player_profile_claims',
     claim_disputes: 'claim_disputes',
+    scan_runs: 'scan_runs',
   });
   const source = readFileSync(new URL('../src/store/supabase.ts', import.meta.url), 'utf8');
   for (const name of RETIRED) assert.equal(mentionsRetired(source, name), false, name);

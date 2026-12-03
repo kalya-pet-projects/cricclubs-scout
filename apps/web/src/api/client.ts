@@ -88,6 +88,8 @@ export const api: Api = {
   getCricketClaims: () => activeApi().getCricketClaims(),
   claimTeam: body => activeApi().claimTeam(body),
   reportFakeClaim: body => activeApi().reportFakeClaim(body),
+  getCricketLeagueRequests: () => activeApi().getCricketLeagueRequests(),
+  requestNewLeague: body => activeApi().requestNewLeague(body),
   adminListEscalations: status => activeApi().adminListEscalations(status),
   adminResolveEscalation: (disputeId, action) => activeApi().adminResolveEscalation(disputeId, action),
 }

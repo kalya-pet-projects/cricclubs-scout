@@ -25,6 +25,9 @@ import type {
   CreateLeagueBody,
   CreatedLeague,
   CricketClaimsList,
+  CricketLeagueRequestsList,
+  RequestNewLeagueBody,
+  RequestNewLeagueResponse,
   CricketDispute,
   ReportFakeBody,
   Dossier,
@@ -184,6 +187,16 @@ export function createLiveApi(options: LiveApiOptions = {}): Api {
           team_id: body.team_id,
           player_url: body.player_url,
         }),
+      })
+    },
+    async getCricketLeagueRequests(): Promise<CricketLeagueRequestsList> {
+      const body = await request<{ requests?: CricketLeagueRequestsList["requests"] }>("/api/cricket/league-requests")
+      return { requests: Array.isArray(body.requests) ? body.requests : [] }
+    },
+    async requestNewLeague(body: RequestNewLeagueBody): Promise<RequestNewLeagueResponse> {
+      return request<RequestNewLeagueResponse>("/api/cricket/league-requests", {
+        method: "POST",
+        body: JSON.stringify(body),
       })
     },
     async reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute> {

@@ -8,6 +8,9 @@ export interface ApiEnv {
   JWT_AUDIENCE?: string;
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_REPO?: string;
+  GITHUB_INGEST_WORKFLOW?: string;
 }
 
 const NAMES = [
@@ -20,6 +23,9 @@ const NAMES = [
   'JWT_AUDIENCE',
   'SUPABASE_URL',
   'SUPABASE_SERVICE_ROLE_KEY',
+  'GITHUB_TOKEN',
+  'GITHUB_REPO',
+  'GITHUB_INGEST_WORKFLOW',
 ] as const;
 
 const DEFAULT_CORS_ORIGINS = ['http://localhost:5173'];
