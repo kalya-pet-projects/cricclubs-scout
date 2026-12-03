@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router-dom'
 import { fplApi, type FplApi, type FplDiscoveredLeague, type FplProfileResponse, type ScoutReport, type StandingRow } from '../api/fpl'
 import type { Me } from '../api/types'
-import { FplReport, type FplTab } from '../components/FplReport'
+import { FplLeagueHeader, FplReport, type FplTab } from '../components/FplReport'
 import { Shell } from '../components/Shell'
 import {
   FPL_LEAGUE_KEY,
@@ -182,7 +182,7 @@ export function FplPage({
   }
 
   const picks = showBar ? (
-    <FplPicks
+    <FplSelects
       leagues={leagues}
       leagueId={activeLeague}
       standings={report?.standings ?? []}
@@ -190,9 +190,10 @@ export function FplPage({
       rivalId={selectedRival}
       onLeague={chooseLeague}
       onRival={chooseRival}
-      panel={panel}
-      onPanel={next => setPanel(current => current === next ? null : next)}
     />
+  ) : null
+  const actions = showBar ? (
+    <FplActions panel={panel} onPanel={next => setPanel(current => current === next ? null : next)} />
   ) : null
 
   const guestPrompt = !signedIn && guestLeague == null
@@ -231,12 +232,20 @@ export function FplPage({
         </main>
       ) : null}
       {activeLeague != null && reportLoading && !report ? <Loading label="Loading the mini-league" /> : null}
+      {showBar ? (
+        <FplLeagueHeader
+          name={report?.league.name}
+          managerCount={report?.league.manager_count}
+          refreshing={Boolean(report) && reportLoading}
+          tab={report ? tab : null}
+          actions={actions}
+          onTab={setTab}
+        />
+      ) : null}
       {report ? (
         <FplReport
           report={report}
           tab={tab}
-          refreshing={reportLoading}
-          onTab={setTab}
           onScoutRival={chooseRival}
         />
       ) : null}
@@ -244,32 +253,30 @@ export function FplPage({
   )
 }
 
-function FplPicks({
+function FplSelects({
   leagues,
   leagueId,
   standings,
   mine,
   rivalId,
-  panel,
   onLeague,
   onRival,
-  onPanel,
 }: {
   leagues: readonly FplDiscoveredLeague[]
   leagueId: number | null
   standings: readonly StandingRow[]
   mine: StandingRow | undefined
   rivalId: number | null
-  panel: 'add' | 'settings' | null
   onLeague: (id: number) => void
   onRival: (id: number) => void
-  onPanel: (panel: 'add' | 'settings') => void
 }) {
   const rivals = standings.filter(row => !row.is_my_team).sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)
   return (
     <div className="fpl-picks">
       <div className="pick-field">
-        <label className="pick-k" htmlFor="fpl-league">Mini-league</label>
+        <div className="fpl-kicker">
+          <label className="pick-k" htmlFor="fpl-league">Mini-league</label>
+        </div>
         <select
           id="fpl-league"
           value={leagueId ?? ''}
@@ -286,9 +293,6 @@ function FplPicks({
           <label className="pick-k" htmlFor="fpl-rival">Manager / Rival</label>
           <span className="my-pill">My Team</span>
         </div>
-        <div className="fpl-myline">
-          <span>{mine ? `${mine.team_name} · #${mine.rank} ${mine.manager_name}` : 'Not in this mini-league'}</span>
-        </div>
         <select
           id="fpl-rival"
           value={rivalId ?? ''}
@@ -302,14 +306,25 @@ function FplPicks({
           {rivals.map(row => <option key={row.entry_id} value={row.entry_id}>{rivalLabel(row)}</option>)}
         </select>
       </div>
-      <div className="fpl-actions">
-        <button type="button" className="ghost" aria-expanded={panel === 'add'} onClick={() => onPanel('add')}>
-          + Add Mini-League ID
-        </button>
-        <button type="button" className="ghost" aria-expanded={panel === 'settings'} onClick={() => onPanel('settings')}>
-          Team ID / Settings
-        </button>
-      </div>
+    </div>
+  )
+}
+
+function FplActions({
+  panel,
+  onPanel,
+}: {
+  panel: 'add' | 'settings' | null
+  onPanel: (panel: 'add' | 'settings') => void
+}) {
+  return (
+    <div className="fpl-actions">
+      <button type="button" className="ghost" aria-expanded={panel === 'add'} onClick={() => onPanel('add')}>
+        + Add Mini-League ID
+      </button>
+      <button type="button" className="ghost" aria-expanded={panel === 'settings'} onClick={() => onPanel('settings')}>
+        Team ID / Settings
+      </button>
     </div>
   )
 }

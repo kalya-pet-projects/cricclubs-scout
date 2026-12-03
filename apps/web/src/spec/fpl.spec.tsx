@@ -106,6 +106,7 @@ const beta = standing({
   total_points: 1410,
   gap_to_first: 90,
   captain_name: 'Watkins',
+  chips_remaining: ['wildcard', 'wildcard'],
 })
 
 const salah = card(1, 'Salah', 'LIV', 'MID', 8.2, 14.5)
@@ -427,6 +428,7 @@ describe('FPL scouting tabs', () => {
     expect(screen.getByLabelText('Up 2')).toBeInTheDocument()
     expect(screen.getByLabelText('Down 1')).toBeInTheDocument()
     expect(screen.getAllByText('Wildcard').length).toBeGreaterThan(0)
+    expect(screen.getByText('Wildcard ×2')).toBeInTheDocument()
     expect(screen.getAllByText('Triple Captain').length).toBeGreaterThan(0)
     const table = screen.getByRole('table', { name: 'Mini-league standings' })
     expect(within(table).getByText('Kunal XI')).toBeInTheDocument()

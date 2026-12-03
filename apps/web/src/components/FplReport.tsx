@@ -34,33 +34,34 @@ const FILTERS: { id: EoFilter; label: string }[] = [
 const CHIP_SPLIT = /(\bwildcard\b|\bfreehit\b|\bbboost\b|\b3xc\b|\bWildcard\b|\bFree Hit\b|\bTriple Captain\b|\bBench Boost\b)/g
 const CHIP_WORD = /^(?:wildcard|freehit|bboost|3xc|Wildcard|Free Hit|Triple Captain|Bench Boost)$/
 
-export function FplReport({
-  report,
-  tab,
+export function FplLeagueHeader({
+  name,
+  managerCount,
   refreshing,
+  tab,
+  actions,
   onTab,
-  onScoutRival,
 }: {
-  report: ScoutReport
-  tab: FplTab
+  name?: string
+  managerCount?: number
   refreshing: boolean
+  tab: FplTab | null
+  actions?: ReactNode
   onTab: (tab: FplTab) => void
-  onScoutRival: (entryId: number) => void
 }) {
-  const mine = report.standings.find(row => row.is_my_team)
   return (
-    <>
-      <div className="dock">
-        <div className="dock-in">
-          <div className="dock-id fpl-dock-id">
-            <div className="dock-name" title={report.league.name}>{report.league.name}</div>
+    <div className="dock fpl-dock">
+      <div className="dock-in">
+        <div className="fpl-head">
+          <div className="dock-id fpl-dock-id" hidden={!name}>
+            <div className="dock-name" title={name}>{name}</div>
             <div className="dock-sub">
-              {report.league.manager_count} managers
+              {managerCount} managers
               {refreshing ? ' · Updating' : ''}
             </div>
           </div>
-          <div className="page-tabs" role="tablist" aria-label="Mini-league sections">
-            {TABS.map(item => (
+          <div className="page-tabs" role="tablist" aria-label="Mini-league sections" hidden={tab == null}>
+            {tab ? TABS.map(item => (
               <button
                 key={item.id}
                 type="button"
@@ -76,17 +77,32 @@ export function FplReport({
               >
                 {item.label}
               </button>
-            ))}
+            )) : null}
           </div>
+          {actions}
         </div>
       </div>
-      <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
+    </div>
+  )
+}
+
+export function FplReport({
+  report,
+  tab,
+  onScoutRival,
+}: {
+  report: ScoutReport
+  tab: FplTab
+  onScoutRival: (entryId: number) => void
+}) {
+  const mine = report.standings.find(row => row.is_my_team)
+  return (
+    <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
         {tab === 'overview' ? <Overview report={report} onScoutRival={onScoutRival} /> : null}
         {tab === 'ownership' ? <Ownership report={report} activeChip={mine?.active_chip ?? null} /> : null}
         {tab === 'rival' ? <RivalScout report={report} /> : null}
         {tab === 'plan' ? <ChipPlan report={report} mine={mine} /> : null}
-      </main>
-    </>
+    </main>
   )
 }
 
@@ -120,16 +136,16 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
           <span className="ic" aria-hidden="true">🏆</span>
           <h2>Mini-league standings</h2>
         </div>
-        <div className="ps-scroll">
+        <div className="fpl-scroll">
           <table>
             <caption className="sr">Mini-league standings</caption>
             <thead>
               <tr>
                 <th>Rank</th>
                 <th>Team & manager</th>
-                <th>GW pts</th>
-                <th>Total pts</th>
-                <th>Gap to #1</th>
+                <th className="num">GW pts</th>
+                <th className="num">Total pts</th>
+                <th className="num">Gap to #1</th>
                 <th>Captain</th>
                 <th>Active chip</th>
                 <th>Chips remaining</th>
@@ -150,9 +166,9 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
                     </div>
                     <span className="fpl-manager">{row.manager_name}</span>
                   </td>
-                  <td>{row.gw_points}</td>
-                  <td>{row.total_points}</td>
-                  <td>{row.gap_to_first}</td>
+                  <td className="num">{row.gw_points}</td>
+                  <td className="num">{row.total_points}</td>
+                  <td className="num">{row.gap_to_first}</td>
                   <td>{row.captain_name ?? '—'}</td>
                   <td>{row.active_chip ? chipLabel(row.active_chip) : '—'}</td>
                   <td><ChipPills names={row.chips_remaining} /></td>
@@ -209,17 +225,17 @@ function Ownership({ report, activeChip }: { report: ScoutReport; activeChip: st
         onChange={event => setQuery(event.target.value)}
       />
       <p className="note">Captain counts as 2× effective ownership. Triple Captain counts as 3×.</p>
-      <div className="ps-scroll">
+      <div className="fpl-scroll">
         <table>
           <caption className="sr">Effective ownership</caption>
           <thead>
             <tr>
               <th>Player</th>
               <th>Club / pos</th>
-              <th>Price</th>
-              <th>Form</th>
-              <th>Owned %</th>
-              <th>EO %</th>
+              <th className="num">Price</th>
+              <th className="num">Form</th>
+              <th className="num">Owned %</th>
+              <th className="num">EO %</th>
               <th>Me</th>
               <th>Class</th>
             </tr>
@@ -241,10 +257,10 @@ function OwnershipRow({ player, activeChip }: { player: ScoutPlayer; activeChip:
     <tr>
       <td>{player.name}</td>
       <td>{club || '—'}</td>
-      <td>{formatPrice(player.price)}</td>
-      <td>{formatStat(player.form)}</td>
-      <td>{player.ownership_pct}%</td>
-      <td className={impact ? 'eo-hot' : undefined}>
+      <td className="num">{formatPrice(player.price)}</td>
+      <td className="num">{formatStat(player.form)}</td>
+      <td className="num">{player.ownership_pct}%</td>
+      <td className={impact ? 'num eo-hot' : 'num'}>
         {player.effective_ownership_pct}%
         {impact === '2x' ? <span className="fpl-impact">2×</span> : null}
         {impact === '3x' ? <span className="fpl-impact">3×</span> : null}
@@ -399,12 +415,28 @@ function PlayerList({ title, players }: { title: string; players: readonly Playe
 }
 
 function ChipPills({ names }: { names: readonly string[] }) {
-  if (names.length === 0) return <span className="fpl-manager">—</span>
+  const groups = groupChips(names)
+  if (groups.length === 0) return <span className="fpl-manager">—</span>
   return (
     <span className="fpl-pills">
-      {names.map((name, index) => <span className="chip-pill" key={`${name}-${index}`}>{chipLabel(name)}</span>)}
+      {groups.map(group => (
+        <span className="chip-pill" key={group.label}>
+          {group.count > 1 ? `${group.label} ×${group.count}` : group.label}
+        </span>
+      ))}
     </span>
   )
+}
+
+function groupChips(names: readonly string[]): { label: string; count: number }[] {
+  const groups: { label: string; count: number }[] = []
+  for (const name of names) {
+    const label = chipLabel(name)
+    const found = groups.find(group => group.label.toLowerCase() === label.toLowerCase())
+    if (found) found.count += 1
+    else groups.push({ label, count: 1 })
+  }
+  return groups
 }
 
 function cardMeta(player: PlayerCard): string {
