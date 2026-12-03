@@ -1,0 +1,646 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { FPL_USER_AGENT, FplHttpError, FplUnavailable, createFplClient, type FplClient } from '../src/fpl/client.ts';
+import {
+  averageFdr,
+  captainShieldVsSword,
+  chipStatus,
+  chooseRival,
+  classifyPlayer,
+  decorateStandings,
+  discoveredLeagues,
+  effectiveOwnership,
+  fixtureSwing,
+  transferAndChipPlan,
+  type PlayerMeta,
+  type Squad,
+} from '../src/fpl/scout.ts';
+import { auth, claims, createFixture } from '../testing/fixture.ts';
+
+class ScriptedFpl implements FplClient {
+  readonly calls: string[] = [];
+  readonly routes: Record<string, unknown>;
+
+  constructor(routes: Record<string, unknown>) {
+    this.routes = routes;
+  }
+
+  async get(path: string): Promise<unknown> {
+    this.calls.push(path);
+    if (!Object.hasOwn(this.routes, path)) throw new FplHttpError(404, path);
+    const value = this.routes[path];
+    if (value instanceof Error) throw value;
+    return structuredClone(value);
+  }
+}
+
+function meta(id: number, name: string, partial: Partial<PlayerMeta> = {}): PlayerMeta {
+  return {
+    id,
+    name,
+    teamId: id,
+    teamShort: 'ARS',
+    position: 'MID',
+    form: 5,
+    price: 8,
+    ...partial,
+  };
+}
+
+function squad(entryId: number, picks: Squad['picks'], chips: Squad['chips'] = [], activeChip: string | null = null): Squad {
+  return { entryId, activeChip, picks, chips };
+}
+
+test('effective ownership counts a captain twice and a triple captain three times', () => {
+  const players = new Map<number, PlayerMeta>([
+    [1, meta(1, 'Salah', { form: 8.5, price: 14.5 })],
+    [2, meta(2, 'Bench', { position: 'DEF', form: 1, price: 4 })],
+  ]);
+  const rows = effectiveOwnership({
+    myTeamId: 10,
+    players,
+    squads: [
+      squad(10, [
+        { element: 1, multiplier: 2, isCaptain: true },
+        { element: 2, multiplier: 0, isCaptain: false },
+      ]),
+      squad(20, [
+        { element: 1, multiplier: 3, isCaptain: true },
+        { element: 2, multiplier: 1, isCaptain: false },
+      ], [], '3xc'),
+    ],
+  });
+
+  const salah = rows.find((row) => row.id === 1);
+  const bench = rows.find((row) => row.id === 2);
+  assert.equal(salah?.ownership_pct, 100);
+  assert.equal(salah?.effective_ownership_pct, 250);
+  assert.equal(salah?.owned_by_me, true);
+  assert.equal(salah?.captained_by_me, true);
+  assert.equal(salah?.rival_count, 1);
+  assert.equal(salah?.classification, 'shield');
+  assert.equal(bench?.ownership_pct, 100);
+  assert.equal(bench?.effective_ownership_pct, 50);
+  assert.equal(bench?.captained_by_me, false);
+  assert.equal(bench?.rival_count, 1);
+});
+
+test('player class follows shield, threat, and differential thresholds', () => {
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: true, ownershipPct: 100, effectiveOwnershipPct: 50 }), 'shield');
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: true, ownershipPct: 20, effectiveOwnershipPct: 20 }), 'differential');
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: false, ownershipPct: 80, effectiveOwnershipPct: 40 }), 'threat');
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: false, ownershipPct: 20, effectiveOwnershipPct: 20 }), 'differential');
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: false, ownershipPct: 30, effectiveOwnershipPct: 30 }), 'neutral');
+  assert.equal(classifyPlayer({ hasMyTeam: true, ownedByMe: true, ownershipPct: 30, effectiveOwnershipPct: 49.9 }), 'neutral');
+  assert.equal(classifyPlayer({ hasMyTeam: false, ownedByMe: false, ownershipPct: 20, effectiveOwnershipPct: 55 }), 'differential');
+  assert.equal(classifyPlayer({ hasMyTeam: false, ownedByMe: false, ownershipPct: 80, effectiveOwnershipPct: 60 }), 'shield');
+  assert.equal(classifyPlayer({ hasMyTeam: false, ownedByMe: false, ownershipPct: 40, effectiveOwnershipPct: 45 }), 'threat');
+  assert.equal(classifyPlayer({ hasMyTeam: false, ownedByMe: false, ownershipPct: 40, effectiveOwnershipPct: 30 }), 'neutral');
+});
+
+test('standings expose the gap to first and the leader cushion', () => {
+  const rows = decorateStandings(
+    [
+      { entry_id: 2, team_name: 'B', manager_name: 'Bob', rank: 2, last_rank: 1, gw_points: 8, total_points: 980 },
+      { entry_id: 1, team_name: 'A', manager_name: 'Alice', rank: 1, last_rank: 2, gw_points: 10, total_points: 1000 },
+      { entry_id: 3, team_name: 'C', manager_name: 'Cara', rank: 3, last_rank: 3, gw_points: 6, total_points: 900 },
+    ],
+    2,
+    [],
+    new Map(),
+    15,
+  );
+  assert.deepEqual(
+    rows.map((row) => ({ id: row.entry_id, gap: row.gap_to_first, cushion: row.cushion_over_second, mine: row.is_my_team })),
+    [
+      { id: 1, gap: 0, cushion: 20, mine: false },
+      { id: 2, gap: 20, cushion: 0, mine: true },
+      { id: 3, gap: 100, cushion: 0, mine: false },
+    ],
+  );
+});
+
+test('chips remaining keeps a second wildcard and spends the active chip', () => {
+  const active = chipStatus(
+    [
+      { name: 'wildcard', event: 8 },
+      { name: 'bboost', event: 12 },
+    ],
+    '3xc',
+    15,
+  );
+  assert.deepEqual(active.chips_used, ['wildcard', 'bboost']);
+  assert.deepEqual(active.chips_remaining, ['wildcard', 'freehit']);
+
+  const bothWildcards = chipStatus(
+    [
+      { name: 'wildcard', event: 2 },
+      { name: 'wildcard', event: 20 },
+    ],
+    null,
+    15,
+  );
+  assert.deepEqual(bothWildcards.chips_remaining, ['freehit', 'bboost', '3xc']);
+
+  const playedThisWeek = chipStatus([{ name: '3xc', event: 15 }], '3xc', 15);
+  assert.deepEqual(playedThisWeek.chips_used, ['3xc']);
+  assert.deepEqual(playedThisWeek.chips_remaining, ['wildcard', 'wildcard', 'freehit', 'bboost']);
+});
+
+test('shield versus sword captaincy follows the points gap', () => {
+  const salah = meta(101, 'Salah', { form: 8.5, teamId: 1 });
+  const palmer = meta(103, 'Palmer', { form: 9.1, teamId: 1 });
+  const haaland = meta(102, 'Haaland', { form: 7.5, teamId: 2, position: 'FWD' });
+  const behind = captainShieldVsSword({
+    myPlayers: [salah, palmer],
+    rivalPlayerIds: new Set([salah.id, haaland.id]),
+    pointsGap: -10,
+  });
+  assert.equal(behind.shield_pick?.name, 'Salah');
+  assert.equal(behind.sword_pick?.name, 'Palmer');
+  assert.equal(
+    behind.reasoning,
+    'You trail by 10. Palmer is the sword, the captaincy that can close the gap. Salah is the shield if you would rather limit the damage.',
+  );
+
+  const ahead = captainShieldVsSword({
+    myPlayers: [salah, palmer],
+    rivalPlayerIds: new Set([salah.id]),
+    pointsGap: 8,
+  });
+  assert.equal(
+    ahead.reasoning,
+    'You lead by 8. Salah is the shield, so a shared haul does not erase the lead. Palmer is the sword if you want to pull further clear.',
+  );
+
+  const level = captainShieldVsSword({
+    myPlayers: [meta(1, 'Keeper', { position: 'GKP', form: 9 })],
+    rivalPlayerIds: new Set([1]),
+    pointsGap: 0,
+  });
+  assert.equal(level.shield_pick?.name, 'Keeper');
+  assert.equal(level.sword_pick, null);
+  assert.equal(
+    level.reasoning,
+    'You are level on points. There is no differential starter to use as a sword. Keeper is the shield.',
+  );
+});
+
+test('fixture swing averages home and away difficulty over the next gameweeks', () => {
+  const fixtures = [
+    { event: 16, teamH: 1, teamA: 2, teamHDifficulty: 2, teamADifficulty: 5 },
+    { event: 17, teamH: 2, teamA: 1, teamHDifficulty: 4, teamADifficulty: 2 },
+    { event: 18, teamH: 1, teamA: 9, teamHDifficulty: 2, teamADifficulty: 2 },
+    { event: 16, teamH: 2, teamA: 1, teamHDifficulty: 5, teamADifficulty: 2 },
+  ];
+  assert.equal(averageFdr(1, [16, 17, 18], fixtures), 2);
+  assert.equal(averageFdr(2, [16, 17, 18], fixtures), 4.5);
+  const swing = fixtureSwing({
+    mine: [meta(103, 'Palmer', { teamId: 1, form: 9.1 })],
+    rival: [meta(102, 'Haaland', { teamId: 2, position: 'FWD' })],
+    gameweeks: [16, 17, 18],
+    fixtures,
+  });
+  assert.equal(swing.my_avg_fdr, 2);
+  assert.equal(swing.rival_avg_fdr, 4.5);
+  assert.equal(swing.advantage, 'mine');
+  assert.equal(swing.my_players[0]?.avg_fdr, 2);
+});
+
+test('rival selection chases first and defends against second', () => {
+  const rows = [
+    { entry_id: 1, rank: 1 },
+    { entry_id: 2, rank: 2 },
+    { entry_id: 3, rank: 3 },
+  ];
+  assert.equal(chooseRival(rows, 2, null), 1);
+  assert.equal(chooseRival(rows, 1, null), 2);
+  assert.equal(chooseRival(rows, 3, 2), 2);
+  assert.equal(chooseRival(rows, 2, 2), null);
+  assert.equal(chooseRival(rows, 9, 1), null);
+  assert.equal(chooseRival(rows, 2, 99), null);
+});
+
+test('transfer plan changes with the gap and the chips that are left', () => {
+  assert.deepEqual(transferAndChipPlan({
+    myTeamKnown: false,
+    rank: null,
+    gapToFirst: null,
+    cushionOverSecond: null,
+    chipsRemaining: [],
+    threatNames: [],
+    differentialNames: [],
+    fixtureAdvantage: 'unknown',
+  }), ['Link an FPL team to get transfer and chip advice for your mini-league rank.']);
+
+  const chasing = transferAndChipPlan({
+    myTeamKnown: true,
+    rank: 4,
+    gapToFirst: 48,
+    cushionOverSecond: 0,
+    chipsRemaining: ['freehit', 'bboost', '3xc'],
+    threatNames: ['Haaland'],
+    differentialNames: ['Palmer'],
+    fixtureAdvantage: 'rival',
+  });
+  assert.equal(chasing[0], 'The gap to first is 48. Copying the template will not close it.');
+  assert.equal(chasing[1], 'Wildcard is gone. Keep Free Hit for a blank or double gameweek.');
+  assert.equal(chasing[2], 'Bench Boost needs fifteen starters. Do not play it with a short bench.');
+
+  const leading = transferAndChipPlan({
+    myTeamKnown: true,
+    rank: 1,
+    gapToFirst: 0,
+    cushionOverSecond: 24,
+    chipsRemaining: [],
+    threatNames: [],
+    differentialNames: [],
+    fixtureAdvantage: 'even',
+  });
+  assert.equal(leading[0], 'You lead by 24. Hold the chip and only transfer if a starter is out.');
+  assert.equal(leading[1], 'No chips left. Free transfers and the captain pick are the only levers.');
+});
+
+test('private classic leagues are discovered and pinned ids outside that list are kept', () => {
+  const leagues = discoveredLeagues(
+    [
+      { id: 314, name: 'Overall', leagueType: 's', entryRank: 10, entryLastRank: 11 },
+      { id: 590560, name: 'Office', leagueType: 'x', entryRank: 2, entryLastRank: 4 },
+      { id: 111, name: 'Friends', leagueType: 'x', entryRank: 6, entryLastRank: 6 },
+    ],
+    [590560, 222],
+  );
+  assert.deepEqual(leagues, [
+    { id: 222, name: null, entry_rank: null, entry_last_rank: null, pinned: true },
+    { id: 590560, name: 'Office', entry_rank: 2, entry_last_rank: 4, pinned: true },
+    { id: 111, name: 'Friends', entry_rank: 6, entry_last_rank: 6, pinned: false },
+  ]);
+});
+
+test('the FPL client sends a browser user agent and caches a path for five minutes of caller time', async () => {
+  let clock = 1_000;
+  const calls: Array<{ url: string; userAgent: string | null }> = [];
+  const client = createFplClient({
+    now: () => clock,
+    ttlMs: 5 * 60 * 1000,
+    fetchImpl: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      calls.push({ url: String(input), userAgent: headers.get('user-agent') });
+      return new Response(JSON.stringify({ ok: calls.length }), { status: 200 });
+    },
+  });
+  assert.deepEqual(await client.get('/api/bootstrap-static/'), { ok: 1 });
+  assert.deepEqual(await client.get('/api/bootstrap-static/'), { ok: 1 });
+  clock += 5 * 60 * 1000;
+  assert.deepEqual(await client.get('/api/bootstrap-static/'), { ok: 2 });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0]?.url, 'https://fantasy.premierleague.com/api/bootstrap-static/');
+  assert.equal(calls[0]?.userAgent, FPL_USER_AGENT);
+
+  const missing = createFplClient({
+    fetchImpl: async () => new Response('missing', { status: 404 }),
+  });
+  await assert.rejects(() => missing.get('/api/entry/1/'), (err: unknown) => err instanceof FplHttpError && err.status === 404);
+
+  const down = createFplClient({
+    fetchImpl: async () => {
+      throw new Error('socket hang up');
+    },
+  });
+  await assert.rejects(() => down.get('/api/fixtures/'), (err: unknown) => err instanceof FplUnavailable);
+});
+
+function entryBody(id = 6981430) {
+  return {
+    id,
+    name: 'Kalya19',
+    player_first_name: 'Kunal',
+    player_last_name: 'Ugale',
+    summary_overall_points: 1234,
+    summary_overall_rank: 50000,
+    current_event: 15,
+    leagues: {
+      classic: [
+        { id: 314, name: 'Overall', league_type: 's', entry_rank: 50000, entry_last_rank: 49000 },
+        { id: 590560, name: 'Office', league_type: 'x', entry_rank: 2, entry_last_rank: 4 },
+        { id: 111, name: 'Friends', league_type: 'x', entry_rank: 6, entry_last_rank: 6 },
+      ],
+    },
+  };
+}
+
+test('profile GET and PUT validate the team, preserve omitted pins, and fall back when FPL is down', async () => {
+  const fpl = new ScriptedFpl({
+    '/api/entry/6981430/': entryBody(),
+    '/api/entry/15/': new FplHttpError(404, '/api/entry/15/'),
+    '/api/entry/16/': new FplUnavailable('timeout', '/api/entry/16/'),
+  });
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  token('revoked', claims({ sub: 'user-2', app_status: 'revoked' }));
+
+  const anonymous = await app.request('/api/fpl/profile');
+  assert.equal(anonymous.status, 401);
+
+  const empty = await app.request('/api/fpl/profile', { headers: auth('kunal') });
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { linked: false, profile: null, discovered_leagues: [] });
+
+  const revoked = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('revoked', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430 }),
+  });
+  assert.equal(revoked.status, 403);
+  assert.deepEqual(await revoked.json(), { error: 'account_revoked' });
+
+  const badId = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 0 }),
+  });
+  assert.equal(badId.status, 400);
+  assert.deepEqual(await badId.json(), { error: 'invalid_fpl_team_id' });
+
+  const badPins = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430, pinned_league_ids: [590560, -1] }),
+  });
+  assert.equal(badPins.status, 400);
+  assert.deepEqual(await badPins.json(), { error: 'invalid_pinned_leagues' });
+
+  const unknown = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 15 }),
+  });
+  assert.equal(unknown.status, 400);
+  assert.deepEqual(await unknown.json(), { error: 'unknown_fpl_team' });
+
+  const down = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 16 }),
+  });
+  assert.equal(down.status, 502);
+
+  const extra = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430, team_name: 'spoof' }),
+  });
+  assert.equal(extra.status, 400);
+
+  const saved = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430, pinned_league_ids: [590560, 590560, 222] }),
+  });
+  assert.equal(saved.status, 200);
+  const linked = await saved.json() as {
+    linked: boolean;
+    profile: { fpl_team_id: number; team_name: string; manager_name: string; pinned_league_ids: number[]; overall_points: number };
+    discovered_leagues: Array<{ id: number; pinned: boolean; name: string | null }>;
+  };
+  assert.equal(linked.linked, true);
+  assert.equal(linked.profile.fpl_team_id, 6981430);
+  assert.equal(linked.profile.team_name, 'Kalya19');
+  assert.equal(linked.profile.manager_name, 'Kunal Ugale');
+  assert.equal(linked.profile.overall_points, 1234);
+  assert.deepEqual(linked.profile.pinned_league_ids, [590560, 222]);
+  assert.equal(linked.discovered_leagues.some((league) => league.id === 314), false);
+  assert.equal(linked.discovered_leagues.find((league) => league.id === 222)?.name, null);
+
+  const stored = await store.getFplProfile('user-1');
+  assert.equal(stored?.team_name, 'Kalya19');
+  assert.deepEqual(stored?.pinned_league_ids, [590560, 222]);
+
+  const kept = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('kunal', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430 }),
+  });
+  assert.equal(kept.status, 200);
+  const keptBody = await kept.json() as { profile: { pinned_league_ids: number[] } };
+  assert.deepEqual(keptBody.profile.pinned_league_ids, [590560, 222]);
+
+  fpl.routes['/api/entry/6981430/'] = new FplUnavailable('down', '/api/entry/6981430/');
+  const fallback = await app.request('/api/fpl/profile', { headers: auth('kunal') });
+  assert.equal(fallback.status, 200);
+  const fallbackBody = await fallback.json() as {
+    linked: boolean;
+    profile: { team_name: string; overall_points: null; overall_rank: null; current_event: null };
+    discovered_leagues: Array<{ id: number; name: null; pinned: boolean }>;
+  };
+  assert.equal(fallbackBody.linked, true);
+  assert.equal(fallbackBody.profile.team_name, 'Kalya19');
+  assert.equal(fallbackBody.profile.overall_points, null);
+  assert.equal(fallbackBody.profile.overall_rank, null);
+  assert.equal(fallbackBody.profile.current_event, null);
+  assert.deepEqual(
+    fallbackBody.discovered_leagues.map((league) => league.id),
+    [590560, 222],
+  );
+});
+
+function scoutRoutes(pageTwo = false): Record<string, unknown> {
+  const first = {
+    league: { id: 7, name: 'Office League' },
+    standings: {
+      has_next: pageTwo,
+      results: pageTwo
+        ? [{ entry: 1, entry_name: 'A', player_name: 'Alice', rank: 1, last_rank: 1, event_total: 10, total: 100 }]
+        : [
+            { entry: 1, entry_name: 'A', player_name: 'Alice', rank: 1, last_rank: 2, event_total: 10, total: 100 },
+            { entry: 2, entry_name: 'B', player_name: 'Bob', rank: 2, last_rank: 1, event_total: 8, total: 90 },
+            { entry: 3, entry_name: 'C', player_name: 'Cara', rank: 3, last_rank: 3, event_total: 6, total: 80 },
+          ],
+    },
+  };
+  return {
+    '/api/leagues-classic/7/standings/': first,
+    '/api/leagues-classic/7/standings/?page_standings=2': {
+      league: { id: 7, name: 'Office League' },
+      standings: {
+        has_next: false,
+        results: [{ entry: 2, entry_name: 'B', player_name: 'Bob', rank: 21, last_rank: 20, event_total: 4, total: 40 }],
+      },
+    },
+    '/api/bootstrap-static/': {
+      teams: [
+        { id: 1, short_name: 'ARS' },
+        { id: 2, short_name: 'MCI' },
+      ],
+      elements: [
+        { id: 101, web_name: 'Salah', team: 1, element_type: 3, form: '8.5', now_cost: 145 },
+        { id: 102, web_name: 'Haaland', team: 2, element_type: 4, form: '7.5', now_cost: 150 },
+        { id: 103, web_name: 'Palmer', team: 1, element_type: 3, form: '9.1', now_cost: 108 },
+      ],
+      events: [
+        { id: 15, is_current: true, is_next: false, finished: false },
+        { id: 16, is_current: false, is_next: true, finished: false },
+        { id: 17, is_current: false, is_next: false, finished: false },
+        { id: 18, is_current: false, is_next: false, finished: false },
+      ],
+    },
+    '/api/fixtures/': [
+      { event: 16, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 5 },
+      { event: 17, team_h: 2, team_a: 1, team_h_difficulty: 4, team_a_difficulty: 2 },
+      { event: 18, team_h: 1, team_a: 9, team_h_difficulty: 2, team_a_difficulty: 2 },
+    ],
+    '/api/entry/1/event/15/picks/': {
+      active_chip: '3xc',
+      picks: [
+        { element: 101, multiplier: 1, is_captain: false, position: 1 },
+        { element: 102, multiplier: 3, is_captain: true, position: 2 },
+      ],
+    },
+    '/api/entry/2/event/15/picks/': {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 2, is_captain: true, position: 1 },
+        { element: 103, multiplier: 1, is_captain: false, position: 2 },
+      ],
+    },
+    '/api/entry/3/event/15/picks/': {
+      active_chip: null,
+      picks: [{ element: 101, multiplier: 1, is_captain: true, position: 1 }],
+    },
+    '/api/entry/1/history/': { chips: [{ name: 'wildcard', event: 2 }, { name: 'wildcard', event: 20 }] },
+    '/api/entry/2/history/': { chips: [{ name: 'bboost', event: 4 }] },
+    '/api/entry/3/history/': { chips: [] },
+  };
+}
+
+test('mini-league scout builds ownership, gaps, and the shield versus sword plan', async () => {
+  const fpl = new ScriptedFpl(scoutRoutes());
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1', app_status: 'pending' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: 2,
+    team_name: 'Bob FC',
+    manager_name: 'Bob',
+    pinned_league_ids: [7],
+  });
+
+  const guest = await app.request('/api/fpl/leagues/7/scout');
+  assert.equal(guest.status, 200);
+  assert.equal(guest.headers.get('cache-control'), 'public, max-age=300');
+  const guestBody = await guest.json() as { league: { my_team_id: null }; rival_comparison: null };
+  assert.equal(guestBody.league.my_team_id, null);
+  assert.equal(guestBody.rival_comparison, null);
+
+  const scout = await app.request('/api/fpl/leagues/7/scout', { headers: auth('kunal') });
+  assert.equal(scout.status, 200);
+  assert.equal(scout.headers.get('cache-control'), 'private, max-age=300');
+  const body = await scout.json() as {
+    league: { id: number; name: string; current_gw: number; next_gw: number; manager_count: number; my_team_id: number };
+    standings: Array<{ entry_id: number; gap_to_first: number; cushion_over_second: number; is_my_team: boolean; captain_name: string | null; active_chip: string | null; chips_used: string[]; chips_remaining: string[] }>;
+    effective_ownership: Array<{ id: number; name: string; ownership_pct: number; effective_ownership_pct: number; owned_by_me: boolean; captained_by_me: boolean; rival_count: number; classification: string; team_short: string; position: string; price: number }>;
+    rival_comparison: {
+      points_gap: number;
+      my_team: { entry_id: number };
+      rival_team: { entry_id: number };
+      shared_players: Array<{ name: string }>;
+      my_differentials: Array<{ name: string }>;
+      rival_differentials: Array<{ name: string }>;
+      captain_shield_vs_sword: { shield_pick: { name: string }; sword_pick: { name: string }; reasoning: string };
+      fixture_swing: { gameweeks: number[]; my_avg_fdr: number; rival_avg_fdr: number; advantage: string };
+    };
+    transfer_and_chip_plan: { recommendations: string[] };
+  };
+  assert.deepEqual(body.league, {
+    id: 7,
+    name: 'Office League',
+    current_gw: 15,
+    next_gw: 16,
+    manager_count: 3,
+    my_team_id: 2,
+  });
+  const bob = body.standings.find((row) => row.entry_id === 2);
+  const alice = body.standings.find((row) => row.entry_id === 1);
+  assert.equal(bob?.gap_to_first, 10);
+  assert.equal(bob?.cushion_over_second, 0);
+  assert.equal(bob?.is_my_team, true);
+  assert.equal(bob?.captain_name, 'Salah');
+  assert.deepEqual(bob?.chips_used, ['bboost']);
+  assert.deepEqual(bob?.chips_remaining, ['wildcard', 'wildcard', 'freehit', '3xc']);
+  assert.equal(alice?.cushion_over_second, 10);
+  assert.equal(alice?.active_chip, '3xc');
+  assert.deepEqual(alice?.chips_remaining, ['freehit', 'bboost']);
+
+  const salah = body.effective_ownership.find((player) => player.id === 101);
+  const haaland = body.effective_ownership.find((player) => player.id === 102);
+  assert.equal(salah?.effective_ownership_pct, 133.3);
+  assert.equal(salah?.ownership_pct, 100);
+  assert.equal(salah?.captained_by_me, true);
+  assert.equal(salah?.rival_count, 2);
+  assert.equal(salah?.classification, 'shield');
+  assert.equal(salah?.team_short, 'ARS');
+  assert.equal(salah?.position, 'MID');
+  assert.equal(salah?.price, 14.5);
+  assert.equal(haaland?.effective_ownership_pct, 100);
+  assert.equal(haaland?.owned_by_me, false);
+  assert.equal(haaland?.classification, 'threat');
+
+  assert.equal(body.rival_comparison.rival_team.entry_id, 1);
+  assert.equal(body.rival_comparison.my_team.entry_id, 2);
+  assert.equal(body.rival_comparison.points_gap, -10);
+  assert.deepEqual(body.rival_comparison.shared_players.map((player) => player.name), ['Salah']);
+  assert.deepEqual(body.rival_comparison.my_differentials.map((player) => player.name), ['Palmer']);
+  assert.deepEqual(body.rival_comparison.rival_differentials.map((player) => player.name), ['Haaland']);
+  assert.equal(body.rival_comparison.captain_shield_vs_sword.shield_pick.name, 'Salah');
+  assert.equal(body.rival_comparison.captain_shield_vs_sword.sword_pick.name, 'Palmer');
+  assert.match(body.rival_comparison.captain_shield_vs_sword.reasoning, /You trail by 10/);
+  assert.deepEqual(body.rival_comparison.fixture_swing.gameweeks, [16, 17, 18]);
+  assert.equal(body.rival_comparison.fixture_swing.my_avg_fdr, 2);
+  assert.equal(body.rival_comparison.fixture_swing.rival_avg_fdr, 4.5);
+  assert.equal(body.rival_comparison.fixture_swing.advantage, 'mine');
+  assert.equal(
+    body.transfer_and_chip_plan.recommendations[0],
+    'You are 10 behind first. Captain a sword from your differentials (Palmer).',
+  );
+  assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Triple Captain')));
+
+  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  assert.equal(explicit.status, 200);
+  const explicitBody = await explicit.json() as { league: { my_team_id: number }; rival_comparison: { rival_team: { entry_id: number } } };
+  assert.equal(explicitBody.league.my_team_id, 1);
+  assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 3);
+
+  const same = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=2');
+  assert.equal(same.status, 400);
+  assert.deepEqual(await same.json(), { error: 'invalid_rival' });
+
+  const missingRival = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=99');
+  assert.equal(missingRival.status, 404);
+  assert.deepEqual(await missingRival.json(), { error: 'rival_not_found' });
+
+  const badLeague = await app.request('/api/fpl/leagues/nope/scout');
+  assert.equal(badLeague.status, 400);
+  const missingLeague = await app.request('/api/fpl/leagues/8/scout');
+  assert.equal(missingLeague.status, 404);
+
+  const badToken = await app.request('/api/fpl/leagues/7/scout', { headers: auth('nope') });
+  assert.equal(badToken.status, 401);
+});
+
+test('scout includes a saved team that is outside the first standings page', async () => {
+  const fpl = new ScriptedFpl(scoutRoutes(true));
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: 2,
+    team_name: 'Bob FC',
+    manager_name: 'Bob',
+    pinned_league_ids: [],
+  });
+  const res = await app.request('/api/fpl/leagues/7/scout', { headers: auth('kunal') });
+  assert.equal(res.status, 200);
+  const body = await res.json() as { league: { manager_count: number }; standings: Array<{ entry_id: number; is_my_team: boolean; rank: number }> };
+  assert.equal(body.league.manager_count, 2);
+  assert.equal(body.standings.find((row) => row.is_my_team)?.rank, 21);
+  assert.ok(fpl.calls.includes('/api/leagues-classic/7/standings/?page_standings=2'));
+  assert.ok(fpl.calls.includes('/api/entry/2/event/15/picks/'));
+});

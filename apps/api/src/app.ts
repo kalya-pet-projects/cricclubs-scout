@@ -1,27 +1,20 @@
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
+import type { AppEnv } from './app-env.ts';
 import { isTagged, resolveTeamView } from './auth/access.ts';
 import { bearerToken } from './auth/bearer.ts';
 import { parseClaims } from './auth/claims.ts';
 import { InputError, parseStoredGrants } from './auth/grants.ts';
-import type { TokenVerifier } from './auth/jwt.ts';
 import { DOSSIER_CACHE_CONTROL, DOSSIER_PUBLIC_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
 import { sanitizeDossier } from './dossier/sanitize.ts';
-import { parseCorsOrigins, resolveEnv, type ApiEnv } from './env.ts';
+import { parseCorsOrigins, resolveEnv } from './env.ts';
+import type { FplClient } from './fpl/client.ts';
 import { parseNewLeague, publicLeague } from './leagues/input.ts';
+import { createFplRoutes } from './routes/fpl.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { isValidPeriod, orderPeriods } from './store/periods.ts';
-import { StoreError, type AppStore } from './store/types.ts';
+import { StoreError } from './store/types.ts';
 import type { AccessClaims, AppStatus, DossierView, RequestPatch, TeamRecord, TeamView, UserRecord } from './types.ts';
-
-type AppEnv = {
-  Bindings: ApiEnv;
-  Variables: {
-    claims?: AccessClaims;
-    store: AppStore;
-    verify: TokenVerifier;
-  };
-};
 
 const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const CORS_ALLOW_HEADERS = ['Authorization', 'Content-Type', 'If-None-Match'];
@@ -43,7 +36,7 @@ const MAX_REQUEST_TEXT = 200;
 
 type AppContext = Context<AppEnv>;
 
-export function createApp(deps?: AppDeps): Hono<AppEnv> {
+export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   // Browsers omit Authorization on preflight, so CORS answers OPTIONS before auth.
@@ -308,6 +301,8 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
     }
   });
 
+  app.route('/api/fpl', createFplRoutes(deps?.fpl));
+
   app.put('/api/admin/users/:userId/grants', async (c) => {
     const claims = admin(c);
     if (claims instanceof Response) return claims;
@@ -358,6 +353,7 @@ function isPublicRead(c: AppContext): boolean {
   if (path === '/api/leagues') return true;
   if (/^\/api\/leagues\/[^/]+\/teams$/.test(path)) return true;
   if (/^\/api\/teams\/[^/]+\/dossier$/.test(path)) return true;
+  if (/^\/api\/fpl\/leagues\/[^/]+\/scout$/.test(path)) return true;
   return false;
 }
 

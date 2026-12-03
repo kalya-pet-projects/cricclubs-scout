@@ -14,7 +14,7 @@ import type {
   UserRecord,
 } from '../types.ts';
 import { orderPeriods } from './periods.ts';
-import { StoreError, type AppStore } from './types.ts';
+import { StoreError, type AppStore, type FplProfile, type FplProfileInput } from './types.ts';
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -29,6 +29,7 @@ export class InMemoryStore implements AppStore {
   private teams: TeamRecord[] = [];
   private snapshots: DossierSnapshot[] = [];
   private users = new Map<string, UserRecord>();
+  private fplProfiles = new Map<string, FplProfile>();
 
   addLeague(league: League): void {
     this.leagues = this.leagues.filter((item) => item.id !== league.id);
@@ -142,6 +143,27 @@ export class InMemoryStore implements AppStore {
     applyGrants(user, grants);
     user.membership_version += 1;
     return clone(user);
+  }
+
+  async getFplProfile(userId: string): Promise<FplProfile | null> {
+    const profile = this.fplProfiles.get(userId);
+    return profile ? clone(profile) : null;
+  }
+
+  async upsertFplProfile(userId: string, input: FplProfileInput): Promise<FplProfile> {
+    const existing = this.fplProfiles.get(userId);
+    const now = new Date().toISOString();
+    const next: FplProfile = {
+      user_id: userId,
+      fpl_team_id: input.fpl_team_id,
+      team_name: input.team_name,
+      manager_name: input.manager_name,
+      pinned_league_ids: [...input.pinned_league_ids],
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+    };
+    this.fplProfiles.set(userId, next);
+    return clone(next);
   }
 
   private requireUser(userId: string): UserRecord {

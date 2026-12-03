@@ -23,7 +23,14 @@ const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
 const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
 const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
 
-const ALLOWED_TABLES = new Set(['users', 'admin_grants', 'leagues', 'teams', 'team_scouting_snapshots']);
+const ALLOWED_TABLES = new Set([
+  'users',
+  'admin_grants',
+  'leagues',
+  'teams',
+  'team_scouting_snapshots',
+  'user_fpl_profiles',
+]);
 const ALLOWED_COLUMNS = new Set([
   'id',
   'email',
@@ -57,6 +64,10 @@ const ALLOWED_COLUMNS = new Set([
   'r2_key',
   'source_run_id',
   'generated_at',
+  'fpl_team_id',
+  'team_name',
+  'manager_name',
+  'pinned_league_ids',
 ]);
 const RETIRED = ['profiles', 'access_grants', 'dossier_snapshots'];
 
@@ -70,6 +81,7 @@ class FakeQuery implements DbQuery {
   private single = false;
   private orderBy: { column: string; ascending: boolean } | null = null;
   private limitCount: number | null = null;
+  private conflict: string | null = null;
 
   constructor(harness: Harness, table: string) {
     this.harness = harness;
@@ -92,6 +104,7 @@ class FakeQuery implements DbQuery {
     this.record('upsert', options ? [values, options] : [values]);
     this.op = 'insert';
     this.insertValue = values;
+    this.conflict = typeof options?.onConflict === 'string' ? options.onConflict : null;
     return this;
   }
 
@@ -167,7 +180,12 @@ class FakeQuery implements DbQuery {
         return { data: null, error };
       }
       const rows = Array.isArray(this.insertValue) ? (this.insertValue as Row[]) : [this.insertValue as Row];
-      for (const row of rows) table.push(structuredClone(row));
+      for (const row of rows) {
+        const key = this.conflict;
+        const existing = key == null ? -1 : table.findIndex((item) => item[key] === row[key]);
+        if (existing >= 0) Object.assign(table[existing]!, structuredClone(row));
+        else table.push(structuredClone(row));
+      }
       if (this.table === 'admin_grants') {
         for (const row of rows) this.bumpMembership(row.user_id);
       }
@@ -255,9 +273,13 @@ function objectKeys(value: unknown): string[] {
   return [];
 }
 
+function mentionsRetired(value: string, name: string): boolean {
+  return new RegExp(`\\b${name}\\b`).test(value);
+}
+
 function assertSchema(calls: Call[]): void {
   const serialized = JSON.stringify(calls);
-  for (const name of RETIRED) assert.equal(serialized.includes(name), false, name);
+  for (const name of RETIRED) assert.equal(mentionsRetired(serialized, name), false, name);
   for (const call of calls) {
     if (call.method === 'from') assert.ok(ALLOWED_TABLES.has(String(call.args[0])), String(call.args[0]));
     if (call.method === 'select') {
@@ -301,9 +323,10 @@ test('TABLES and the store source use the migration names only', () => {
     leagues: 'leagues',
     teams: 'teams',
     team_scouting_snapshots: 'team_scouting_snapshots',
+    user_fpl_profiles: 'user_fpl_profiles',
   });
   const source = readFileSync(new URL('../src/store/supabase.ts', import.meta.url), 'utf8');
-  for (const name of RETIRED) assert.equal(source.includes(name), false, name);
+  for (const name of RETIRED) assert.equal(mentionsRetired(source, name), false, name);
 });
 
 test('getUser reads users and admin_grants and returns null when the row is missing', async () => {
@@ -821,6 +844,45 @@ test('getSnapshot returns generated_at as ISO and drops an unusable timestamp', 
   assert.equal((await store.getSnapshot('team-1', 'last5', 'self'))?.generated_at, '2026-11-01T20:00:00.000Z');
   assert.equal((await store.getSnapshot('team-1', 'current', 'self'))?.generated_at, null);
   assert.equal((await store.getSnapshot('team-1', 'blank', 'opponent'))?.generated_at, null);
+});
+
+test('fpl profiles upsert on user_id and read the saved row', async () => {
+  const state = harness();
+  const store = storeFor(state);
+  assert.equal(await store.getFplProfile('user-1'), null);
+
+  const saved = await store.upsertFplProfile('user-1', {
+    fpl_team_id: 6981430,
+    team_name: 'Kalya19',
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [590560],
+  });
+  assert.equal(saved.user_id, 'user-1');
+  assert.equal(saved.fpl_team_id, 6981430);
+  assert.deepEqual(saved.pinned_league_ids, [590560]);
+
+  const again = await store.upsertFplProfile('user-1', {
+    fpl_team_id: 42,
+    team_name: 'Next',
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [7, 8],
+  });
+  assert.equal(again.fpl_team_id, 42);
+  assert.deepEqual(again.pinned_league_ids, [7, 8]);
+  assert.equal(state.db.user_fpl_profiles?.length, 1);
+
+  const reads = groups(state.calls).filter((group) => group[0]?.args[0] === 'user_fpl_profiles');
+  const write = reads.find((group) => group.some((call) => call.method === 'upsert'));
+  const payload = write?.find((call) => call.method === 'upsert')?.args[0] as Row;
+  assert.equal(payload.user_id, 'user-1');
+  assert.equal(payload.fpl_team_id, 6981430);
+  assert.equal(payload.team_name, 'Kalya19');
+  assert.deepEqual(payload.pinned_league_ids, [590560]);
+  assert.equal(typeof payload.updated_at, 'string');
+  assert.deepEqual(write?.find((call) => call.method === 'upsert')?.args[1], { onConflict: 'user_id' });
+  const read = reads.find((group) => group.some((call) => call.method === 'select'));
+  assert.equal(read?.[1]?.args[0], 'user_id,fpl_team_id,team_name,manager_name,pinned_league_ids,created_at,updated_at');
+  assertSchema(state.calls);
 });
 
 function snap(teamId: string, period: string, view: 'self' | 'opponent', version: number): Row {

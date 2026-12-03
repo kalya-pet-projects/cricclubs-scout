@@ -1,5 +1,6 @@
 import { createApp } from '../src/app.ts';
 import type { TokenVerifier } from '../src/auth/jwt.ts';
+import type { FplClient } from '../src/fpl/client.ts';
 import { dossierCacheKey, quotedEtag } from '../src/dossier/headers.ts';
 import { InMemoryStore } from '../src/store/memory.ts';
 import type { AccessClaims, DossierPayload, DossierSnapshot, DossierView, UserRecord } from '../src/types.ts';
@@ -57,7 +58,7 @@ export interface Fixture {
   token(name: string, value: AccessClaims): string;
 }
 
-export function createFixture(): Fixture {
+export function createFixture(options?: { fpl?: FplClient }): Fixture {
   const store = new InMemoryStore();
   const tokens = new Map<string, AccessClaims>();
   const verify: TokenVerifier = async (token) => {
@@ -65,7 +66,7 @@ export function createFixture(): Fixture {
     if (!found) throw new Error('unknown token');
     return found;
   };
-  const app = createApp({ store, verify });
+  const app = createApp({ store, verify, ...(options?.fpl ? { fpl: options.fpl } : {}) });
   return {
     app,
     store,
