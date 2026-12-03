@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import type { Persona } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { AppFooter } from '../components/brand'
 import { Brand } from '../components/ui'
 
 const DEMOS: Array<{ persona: Persona; label: string }> = [
@@ -26,7 +27,7 @@ export function AuthPage() {
   }
 
   return (
-    <>
+    <div className="plain-page">
       <div className="sticky" id="bar"><Brand /></div>
       <main>
         <section className="welcome">
@@ -62,7 +63,7 @@ export function AuthPage() {
           </section>
         ) : null}
       </main>
-      <footer>© 2026 Cric Scout</footer>
-    </>
+      <AppFooter />
+    </div>
   )
 }

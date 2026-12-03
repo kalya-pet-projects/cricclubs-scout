@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Cric Scout Sprint 1 web app",
+  "description": "PlayWithIQ web app",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

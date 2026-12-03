@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api as defaultApi, type Api } from '../api/client'
 import type { Dossier, League, Me, TeamSummary } from '../api/types'
+import { ComingSoon } from '../components/ComingSoon'
 import { ReportView } from '../components/ReportView'
 import { Shell } from '../components/Shell'
 import { TeamPicker } from '../components/TeamPicker'
@@ -15,8 +17,11 @@ import {
   teamsForLeague,
 } from '../lib/league'
 import { periodOptions, tabsForView } from '../lib/tabs'
+import { previewFromPath } from '../lib/sports'
 
 export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me | null; onSignOut?: () => void }) {
+  const location = useLocation()
+  const preview = previewFromPath(location.pathname)
   const guest = meProp === null
   const [me, setMe] = useState<Me | null>(meProp ?? null)
   const [leagues, setLeagues] = useState<League[]>([])
@@ -149,9 +154,10 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
   ) : null
 
   return (
-    <Shell me={me} onSignOut={onSignOut} picks={picks}>
-      {error ? <div className="msg" role="alert">{error}</div> : null}
-      {loading && !dossier ? (
+    <Shell me={me} onSignOut={onSignOut} picks={preview ? undefined : picks}>
+      {preview ? <ComingSoon sport={preview} /> : null}
+      {!preview && error ? <div className="msg" role="alert">{error}</div> : null}
+      {!preview && loading && !dossier ? (
         <main>
           <div className="prog">
             <div className="pitch" aria-hidden="true"><div className="pball" /></div>
@@ -159,7 +165,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           </div>
         </main>
       ) : null}
-      {!loading && !dossier && !error ? (
+      {!preview && !loading && !dossier && !error ? (
         <main>
           <section className="welcome">
             <div className="wball" aria-hidden="true" />
@@ -168,7 +174,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           </section>
         </main>
       ) : null}
-      {dossier && teamId ? (
+      {!preview && dossier && teamId ? (
         <>
           <div className="dock">
             <div className="dock-in">
@@ -221,7 +227,6 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           </main>
         </>
       ) : null}
-      <footer>© 2026 Cric Scout</footer>
     </Shell>
   )
 }

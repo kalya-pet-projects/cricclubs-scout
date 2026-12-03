@@ -176,7 +176,8 @@ h1{font:42px/.95 var(--disp);letter-spacing:.4px;margin:0 0 8px}
   .row .btn,.row .ghost{flex:1}
 }
 .app-shell{min-height:100vh}
-.shell-main{min-width:0}
+.shell-main{min-width:0;display:flex;flex-direction:column;min-height:100vh}
+.shell-main>.app-foot{margin-top:auto}
 .menu-btn{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--tx);font:700 22px/1 var(--body);cursor:pointer}
 .bar-top{display:flex;align-items:center;gap:10px;min-width:0}
 .bar-top .brand{margin:0;min-width:0;flex:1}
@@ -202,7 +203,7 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .sidebar.is-open{transform:none;box-shadow:18px 0 40px #000a}
 .backdrop{position:fixed;inset:0;z-index:35;border:0;padding:0;background:rgba(0,0,0,.55);cursor:pointer}
 .side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 12px 8px}
-.side-head .logo{font:26px/1 var(--disp);letter-spacing:1px}
+.side-head .wordmark{font-size:20px}
 .side-close{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--tx);font:600 30px/1 var(--body);cursor:pointer}
 .side-scroll{flex:1;overflow:auto;padding:4px 10px 12px}
 .side-label{margin:14px 8px 6px;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
@@ -234,17 +235,61 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .league-table b{display:block;font-size:14px}
 .league-table .seasons{display:block;color:var(--mut);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
 @media (min-width:900px){
-  .app-shell{display:grid;grid-template-columns:248px minmax(0,1fr);align-items:start}
+  .app-shell{display:grid;grid-template-columns:280px minmax(0,1fr);align-items:start}
   .app-shell.is-collapsed{grid-template-columns:76px minmax(0,1fr)}
   .sidebar{position:sticky;top:0;height:100vh;width:auto;transform:none;box-shadow:none;z-index:6}
   .sidebar.is-collapsed .side-word,.sidebar.is-collapsed .nav-text,.sidebar.is-collapsed .side-label,.sidebar.is-collapsed .side-name,.sidebar.is-collapsed .side-email{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
   .sidebar.is-collapsed .nav-mark{display:grid}
   .sidebar.is-collapsed .nav-link,.sidebar.is-collapsed .side-out,.sidebar.is-collapsed .side-head,.sidebar.is-collapsed .side-id{justify-content:center;padding-left:0;padding-right:0}
   .sidebar.is-collapsed .nav-link.on .nav-mark{background:#1b1300;color:var(--gold)}
+  .sidebar.is-collapsed .side-toggle,.sidebar.is-collapsed .soon-pill{display:none}
+  .sidebar.is-collapsed .side-brand{justify-content:center}
   .backdrop{display:none}
 }
 @media (min-width:1100px){
   #bar.has-picks{display:flex;align-items:flex-end;gap:18px}
   #bar.has-picks .bar-top{flex:0 0 auto}
   #bar.has-picks .bar-picks{margin-top:0;flex:1 1 420px;max-width:760px}
+}
+.logo.wordmark{display:inline-flex;align-items:baseline;font-family:var(--body);font-style:italic;font-weight:800;font-size:22px;line-height:1;letter-spacing:-.04em;white-space:nowrap}
+.wordmark .wm-play,.wordmark .wm-iq{font-style:italic;font-weight:800}
+.wordmark .wm-play{color:#fff}
+.wordmark .wm-iq{color:#7ce81a}
+.trophy-mark{width:36px;height:36px;flex:none;display:block}
+.bar-top .trophy-mark{width:32px;height:32px}
+.side-brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1;color:inherit;text-decoration:none}
+.side-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:12px 0 4px;padding:6px 8px;min-height:32px;border:0;border-radius:8px;background:transparent;color:var(--gold);font:800 10px/1.2 var(--body);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.side-toggle .chev{letter-spacing:0;font-size:11px;color:var(--mut)}
+.side-toggle:hover{color:#ffe29a}
+.nav-link{font-size:14px}
+.nav-text{min-width:0;line-height:1.25}
+.soon-pill{margin-left:auto;flex:none;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#d9ffc2;background:#7ce81a1f;border:1px solid #7ce81a55;border-radius:999px;padding:2px 7px;line-height:1.5}
+.nav-link.on .soon-pill,.nav-link[aria-current="page"] .soon-pill{color:#1b1300;background:#fff6;border-color:#1b130066}
+.plain-page{min-height:100vh;display:flex;flex-direction:column}
+.plain-page>main{flex:1 0 auto}
+.plain-page>.app-foot{margin-top:auto}
+.app-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:14px 28px;width:100%;margin:0;padding:18px 16px 28px;border-top:1px solid var(--line);text-align:left;font-size:12px;color:#d7e7dc}
+.foot-copy{margin:0;font-weight:600;letter-spacing:.01em}
+.foot-lockup{display:flex;flex-direction:column;align-items:flex-end;gap:7px;min-width:0}
+.foot-tag{margin:0;font:700 11px/1.35 var(--body);letter-spacing:.16em;text-transform:uppercase;color:#d7e7dc}
+.bolt-stepper{width:104px;height:36px;display:block}
+.soon-panel{padding-top:22px}
+.soon-panel .trophy-mark{width:72px;height:72px;margin-bottom:14px}
+.soon-kicker{display:flex;align-items:center;gap:8px;margin:0 0 10px;color:var(--mut);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.soon-kicker .soon-pill{margin-left:0}
+.soon-panel h1{font-size:46px;max-width:14ch}
+.soon-panel h1 span{color:#7ce81a}
+.soon-points{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:8px}
+.soon-points li{padding:10px 12px;border-radius:14px;background:var(--card);border:1px solid var(--line);font-weight:700}
+.soon-points li:before{content:'';display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:2px;background:#7ce81a;vertical-align:1px}
+.soon-back{margin:18px 0 0}
+.soon-back .ghost{display:inline-flex}
+@media (max-width:720px){
+  .app-foot{flex-direction:column;align-items:flex-start}
+  .foot-lockup{align-items:flex-start}
+}
+@media (max-width:420px){
+  .bar-top .wordmark{font-size:17px}
+  .bar-top .trophy-mark{width:28px;height:28px}
+  .foot-tag{font-size:10px;letter-spacing:.12em}
 }

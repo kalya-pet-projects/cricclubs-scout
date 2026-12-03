@@ -27,7 +27,7 @@ function renderAt(entry: string, ui: ReactElement) {
 }
 
 describe('sidebar shell', () => {
-  it('opens a drawer with scouting, account, and sign out, and keeps them off the top bar', async () => {
+  it('opens a drawer with cricket, account, and sign out, and keeps them off the top bar', async () => {
     const user = userEvent.setup()
     const onSignOut = renderScout(demoMe('player'))
     const bar = document.getElementById('bar')
@@ -35,15 +35,18 @@ describe('sidebar shell', () => {
     expect(within(bar as HTMLElement).getByRole('button', { name: 'Menu' }).textContent).toContain('☰')
     expect(within(bar as HTMLElement).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument()
     expect(within(bar as HTMLElement).queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
-    expect((bar as HTMLElement).querySelector('.logo')?.textContent).toContain('CRIC')
+    const logo = (bar as HTMLElement).querySelector('.logo')
+    expect(logo?.querySelector('.wm-play')?.textContent).toBe('PlayWith')
+    expect(logo?.querySelector('.wm-iq')?.textContent).toBe('IQ')
+    expect((bar as HTMLElement).querySelector('svg.trophy-mark')).not.toBeNull()
 
-    expect(screen.queryByRole('link', { name: 'Scouting' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cricket' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('button', { name: 'Close menu' }).textContent).toBe('×')
-    const scouting = screen.getByRole('link', { name: 'Scouting' })
-    expect(scouting).toHaveAttribute('href', '/')
-    expect(scouting).toHaveAttribute('aria-current', 'page')
+    const cricket = screen.getByRole('link', { name: 'Cricket' })
+    expect(cricket).toHaveAttribute('href', '/')
+    expect(cricket).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('Amit Pinge')).toBeInTheDocument()
     expect(screen.getByText('player@cricscout.local')).toBeInTheDocument()
     expect(screen.getByText('Player')).toBeInTheDocument()
@@ -51,9 +54,9 @@ describe('sidebar shell', () => {
     expect(screen.queryByRole('link', { name: 'Leagues' })).not.toBeInTheDocument()
     expect(screen.queryByText('Admin')).not.toBeInTheDocument()
 
-    await user.click(scouting)
+    await user.click(cricket)
     expect(screen.queryByRole('button', { name: 'Dismiss menu' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Scouting' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Cricket' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     await user.click(screen.getByRole('button', { name: 'Sign out' }))
@@ -90,6 +93,8 @@ describe('sidebar shell', () => {
 
     await user.click(screen.getByRole('link', { name: 'Leagues' }))
     expect(await screen.findByRole('heading', { name: 'Leagues' })).toBeInTheDocument()
+    expect(within(document.getElementById('bar') as HTMLElement).queryByLabelText('League')).not.toBeInTheDocument()
+    expect(within(document.getElementById('bar') as HTMLElement).queryByLabelText('Team')).not.toBeInTheDocument()
     expect(await screen.findByText('DDCL')).toBeInTheDocument()
     expect(screen.getByText('DublinandDanvilleCricketLeague')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add league' })).toBeInTheDocument()
@@ -107,7 +112,7 @@ describe('sidebar shell', () => {
     expect(screen.queryByRole('heading', { name: 'Leagues' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
-    await user.click(screen.getByRole('link', { name: 'Scouting' }))
+    await user.click(screen.getByRole('link', { name: 'Cricket' }))
     expect(await screen.findByLabelText('Team')).toBeInTheDocument()
   })
 
@@ -131,7 +136,8 @@ describe('sidebar shell', () => {
       renderScout(demoMe('player'))
       const shell = document.querySelector('.app-shell')
       expect(shell).not.toBeNull()
-      expect(screen.getByRole('link', { name: 'Scouting' })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Cricket' })).toBeInTheDocument()
+      expect(document.querySelector('.side-head svg.trophy-mark')).not.toBeNull()
       expect(screen.queryByRole('button', { name: 'Dismiss menu' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Close menu' })).not.toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Collapse navigation' }))
