@@ -93,10 +93,20 @@ export function dossierEtag(
 export function seedWorld(store: InMemoryStore): void {
   store.addLeague({ id: 'srca', name: 'SRCA USA', code: 'SRCA', cc_code: 'SRCA', cc_league_id: 'srca' });
   store.addLeague({ id: 'ddcl', name: 'DDCL', code: 'DDCL', cc_code: 'DDCL', cc_league_id: 'ddcl' });
-  store.addTeam({ id: 'dabangg', league_id: 'srca', name: 'Dabangg' });
-  store.addTeam({ id: 'goodfellas', league_id: 'srca', name: 'Goodfellas' });
-  store.addTeam({ id: 'warriors', league_id: 'srca', name: 'Warriors' });
-  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas' });
+  store.addTeam({
+    id: 'dabangg',
+    league_id: 'srca',
+    name: 'Dabangg',
+    logo: 'https://media.cricclubs.com/documentsRep/teamLogos/dabangg.jpg',
+  });
+  store.addTeam({ id: 'goodfellas', league_id: 'srca', name: 'Goodfellas', logo: null });
+  store.addTeam({ id: 'warriors', league_id: 'srca', name: 'Warriors', logo: null });
+  store.addTeam({
+    id: 'chhavas',
+    league_id: 'ddcl',
+    name: 'Chhavas',
+    logo: 'https://media.cricclubs.com/documentsRep/teamLogos/b58e53fa-5031-4279-870b-af5a75971dcb.png',
+  });
   for (const id of ['dabangg', 'goodfellas', 'warriors', 'chhavas']) {
     store.putSnapshot(dualSnapshot(id, 'last5', 4));
     store.putSnapshot(dualSnapshot(id, 'current', 5));

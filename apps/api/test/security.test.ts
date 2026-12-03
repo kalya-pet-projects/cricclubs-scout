@@ -119,10 +119,11 @@ test('team-scoped player sees only the granted opponent', async () => {
 
   const list = await app.request('/api/leagues/srca/teams', { headers: auth('team') });
   assert.equal(list.status, 200);
-  const listed = (await bodyOf(list)).teams as Array<{ id: string; view: string; is_tagged: boolean }>;
+  const listed = (await bodyOf(list)).teams as Array<{ id: string; view: string; is_tagged: boolean; logo: string | null }>;
   assert.deepEqual(listed.map((team) => team.id), ['goodfellas']);
   assert.equal(listed[0].view, 'opponent');
   assert.equal(listed[0].is_tagged, false);
+  assert.equal(listed[0].logo, null);
 });
 
 test('a player is forbidden from a team in an ungranted league', async () => {
@@ -154,10 +155,13 @@ test('league list and team list annotate self versus opponent', async () => {
   );
   const res = await app.request('/api/leagues/srca/teams', { headers: auth('mixed') });
   assert.equal(res.status, 200);
-  const teams = (await bodyOf(res)).teams as Array<{ id: string; view: string; is_tagged: boolean }>;
+  const teams = (await bodyOf(res)).teams as Array<{ id: string; view: string; is_tagged: boolean; logo: string | null }>;
   const byId = Object.fromEntries(teams.map((team) => [team.id, team]));
   assert.equal(byId.dabangg.view, 'self');
   assert.equal(byId.dabangg.is_tagged, true);
+  assert.equal(byId.dabangg.logo, 'https://media.cricclubs.com/documentsRep/teamLogos/dabangg.jpg');
+  assert.equal(byId.goodfellas.logo, null);
+  assert.equal(byId.warriors.logo, null);
   assert.equal(byId.goodfellas.view, 'opponent');
   assert.equal(byId.goodfellas.is_tagged, false);
   assert.equal(byId.warriors.view, 'opponent');

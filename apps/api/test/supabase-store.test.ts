@@ -20,7 +20,7 @@ const USER_COLUMNS =
   'id,email,status,role,membership_version,requested_name,requested_league,requested_team,created_at,updated_at';
 const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,granted_at';
 const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
-const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug';
+const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
 const SNAPSHOT_COLUMNS = 'id,team_id,period,view,version,payload,r2_key,source_run_id,generated_at';
 
 const ALLOWED_TABLES = new Set(['users', 'admin_grants', 'leagues', 'teams', 'team_scouting_snapshots']);
@@ -49,6 +49,7 @@ const ALLOWED_COLUMNS = new Set([
   'cc_team_id',
   'canonical_name',
   'slug',
+  'logo_url',
   'period',
   'view',
   'version',
@@ -571,9 +572,9 @@ test('listLeagues, listTeams, and getTeam map canonical_name to the API team nam
       { id: 'league-a', cc_code: 'a', cc_league_id: '100', name: 'Alpha', rules: { overs: 20 } },
     ],
     teams: [
-      { id: 'team-z', league_id: 'league-a', cc_team_id: '9', canonical_name: 'Zulu', slug: 'zulu' },
-      { id: 'team-a', league_id: 'league-a', cc_team_id: '1', canonical_name: 'Alpha', slug: 'alpha' },
-      { id: 'team-o', league_id: 'league-b', cc_team_id: '3', canonical_name: 'Other', slug: 'other' },
+      { id: 'team-z', league_id: 'league-a', cc_team_id: '9', canonical_name: 'Zulu', slug: 'zulu', logo_url: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg' },
+      { id: 'team-a', league_id: 'league-a', cc_team_id: '1', canonical_name: 'Alpha', slug: 'alpha', logo_url: null },
+      { id: 'team-o', league_id: 'league-b', cc_team_id: '3', canonical_name: 'Other', slug: 'other', logo_url: '   ' },
     ],
   });
   const store = storeFor(state);
@@ -582,10 +583,16 @@ test('listLeagues, listTeams, and getTeam map canonical_name to the API team nam
     { id: 'league-b', name: 'Bravo', code: 'b', cc_code: 'b', cc_league_id: null },
   ]);
   assert.deepEqual(await store.listTeams('league-a'), [
-    { id: 'team-a', league_id: 'league-a', name: 'Alpha' },
-    { id: 'team-z', league_id: 'league-a', name: 'Zulu' },
+    { id: 'team-a', league_id: 'league-a', name: 'Alpha', logo: null },
+    { id: 'team-z', league_id: 'league-a', name: 'Zulu', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg' },
   ]);
-  assert.deepEqual(await store.getTeam('team-z'), { id: 'team-z', league_id: 'league-a', name: 'Zulu' });
+  assert.deepEqual(await store.getTeam('team-z'), {
+    id: 'team-z',
+    league_id: 'league-a',
+    name: 'Zulu',
+    logo: 'https://media.cricclubs.com/documentsRep/teamLogos/zulu.jpg',
+  });
+  assert.deepEqual(await store.getTeam('team-o'), { id: 'team-o', league_id: 'league-b', name: 'Other', logo: null });
   assert.equal(await store.getTeam('missing'), null);
 
   const leagueQuery = groups(state.calls).find((group) => group[0]?.args[0] === 'leagues');

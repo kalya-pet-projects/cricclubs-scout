@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { PlayerCard } from '../api/types'
 import { hue, initials, resultMark } from '../lib/format'
 
@@ -19,17 +19,20 @@ export function Card({ icon, title, tag, children }: { icon: string; title: stri
 
 export function TeamBadge({ name, logo, compact = false }: { name: string; logo?: string | null; compact?: boolean }) {
   const letters = initials(name)
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+  const src = logo && brokenSrc !== logo ? logo : null
   if (compact) {
-    if (!logo) return <span className="av res-logo" style={{ background: hue(name) }}>{letters}</span>
-    return <img className="res-logo" alt="" src={logo} />
+    if (!src) return <span className="av res-logo" style={{ background: hue(name) }}>{letters}</span>
+    return <img className="res-logo" alt="" src={src} onError={() => setBrokenSrc(src)} />
   }
-  if (!logo) return <div className="badge">{letters}</div>
+  if (!src) return <div className="badge">{letters}</div>
   return (
     <div className="badge has-logo">
-      <img className="logo-img" alt="" src={logo} onError={event => {
+      <img className="logo-img" alt="" src={src} onError={event => {
         const image = event.currentTarget
         image.classList.add('broken')
         image.closest('.badge')?.classList.add('show-fallback')
+        setBrokenSrc(src)
       }} />
       <span className="fallback">{letters}</span>
     </div>

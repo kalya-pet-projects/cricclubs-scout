@@ -1,5 +1,10 @@
 // Canonical normalizer: data/store JSON -> rows for
-// supabase/migrations/20261202000001_initial_schema.sql.
+// supabase/migrations/20261202000001_initial_schema.sql
+// and 20261202000004_team_logo_url.sql.
+//
+// Team logos come from league.json `logos`, the same map site/app.js teamLogo()
+// reads. Relative CricClubs paths (logo_file_path / logoPath) expand to
+// https://media.cricclubs.com the way lib/cc.js does. A missing logo stays null.
 //
 // Identity rules:
 // - A CricClubs player id is one player inside a league. Two different ids are
@@ -25,6 +30,8 @@ const { ddclFinalCup } = require('../../lib/standings.js');
 const NAMESPACE = '8f1b6a2e-3c44-4b1a-9e2d-0a7c5e91b4d2';
 const SEASON_SLOTS = ['current', 'last', 'prev2'];
 const DDCL_CODE = 'DublinandDanvilleCricketLeague';
+const MEDIA = 'https://media.cricclubs.com';
+const CRICCLUBS_HOST = /^(media|static)\.cricclubs\.com$/i;
 
 export function uuidv5(name, namespace = NAMESPACE) {
   const ns = Buffer.from(namespace.replace(/-/g, ''), 'hex');
@@ -49,6 +56,22 @@ export function normName(value) {
 
 export function cleanName(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+/** Absolute CricClubs logo URL, or null when the team has none. */
+export function logoUrl(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('//')) {
+    const host = raw.slice(2).split('/')[0];
+    if (!CRICCLUBS_HOST.test(host)) return null;
+    return `https:${raw}`;
+  }
+  if (raw.startsWith('/')) return MEDIA + raw;
+  if (/^documentsRep\//i.test(raw)) return `${MEDIA}/${raw}`;
+  return null;
 }
 
 function sha256(value) {
@@ -271,7 +294,39 @@ function ingestLeague(leaguePath) {
   loadTeamFiles(league);
   loadRankings(league);
   finalizeLeague(league);
+  assignLogos(league);
   return league;
+}
+
+function assignLogos(league) {
+  const logos = league.raw.logos && typeof league.raw.logos === 'object' ? league.raw.logos : {};
+  const exact = new Map();
+  const byNorm = new Map();
+  for (const [name, value] of Object.entries(logos)) {
+    const url = logoUrl(value);
+    const cleaned = cleanName(name);
+    if (!cleaned || !url) continue;
+    if (!exact.has(cleaned)) exact.set(cleaned, url);
+    const key = normName(cleaned);
+    const prev = byNorm.get(key);
+    if (!prev) byNorm.set(key, { url, ambiguous: false });
+    else if (prev.url !== url) prev.ambiguous = true;
+  }
+  for (const team of league.teams) {
+    let found = null;
+    for (const name of [team.name, ...team.aliases]) {
+      const hit = exact.get(cleanName(name));
+      if (hit) {
+        found = hit;
+        break;
+      }
+    }
+    if (!found) {
+      const hit = byNorm.get(normName(team.name));
+      if (hit && !hit.ambiguous) found = hit.url;
+    }
+    team.logo = found;
+  }
 }
 
 function ensureTeam(league, name, ccId) {
@@ -300,7 +355,8 @@ function ensureTeam(league, name, ccId) {
       slug: teamSlug,
       ccBySlot: new Map(),
       ccIds: new Set(),
-      aliases: new Set([cleaned])
+      aliases: new Set([cleaned]),
+      logo: null
     };
     league.teams.push(team);
     league.byExact.set(cleaned, team);
@@ -1128,7 +1184,8 @@ function pushLeague(model, league) {
       league_id: team.league_id,
       cc_team_id: cc,
       canonical_name: team.name,
-      slug: team.slug
+      slug: team.slug,
+      logo_url: team.logo || null
     });
     const aliases = [...team.aliases].sort((a, b) => a.localeCompare(b));
     for (const alias of aliases) {

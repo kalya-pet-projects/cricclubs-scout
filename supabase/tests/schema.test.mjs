@@ -104,6 +104,10 @@ function hardenSql() {
   return readRepo('migrations/20261202000003_harden_security_definer_execute.sql');
 }
 
+function logoSql() {
+  return readRepo('migrations/20261202000004_team_logo_url.sql');
+}
+
 function stripComments(sql) {
   return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
 }
@@ -204,6 +208,13 @@ test('initial migration defines every spec table and column', () => {
   assert.match(normalized, /before update on public\.leagues/);
   assert.match(normalized, /before update on public\.users/);
   assert.match(normalized, /membership_version = (public\.)?users\.membership_version \+ 1|membership_version := old\.membership_version \+ 1|membership_version = membership_version \+ 1/);
+});
+
+test('team logo migration adds logo_url and leaves RLS and privileges alone', () => {
+  const sql = logoSql();
+  const normalized = norm(sql);
+  assert.match(normalized, /alter table (public\.)?teams add column if not exists logo_url text/);
+  assert.doesNotMatch(normalized, /policy|row level security|security definer|grant |revoke |execute/);
 });
 
 test('every public table enables row level security and has a policy', () => {
@@ -927,6 +938,29 @@ test('postgres applies the schema, rls, and execute hardening and enforces R13',
     psql(psqlBin, dataDir, port, schemaSql());
     psql(psqlBin, dataDir, port, rlsSql());
     psql(psqlBin, dataDir, port, hardenSql());
+    const policiesBefore = psql(psqlBin, dataDir, port, `
+      select count(*)::text
+      from pg_policy p
+      join pg_class c on c.oid = p.polrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = 'teams';
+    `).trim();
+    psql(psqlBin, dataDir, port, logoSql());
+    const column = psql(psqlBin, dataDir, port, `
+      select data_type || '|' || is_nullable
+      from information_schema.columns
+      where table_schema = 'public' and table_name = 'teams' and column_name = 'logo_url';
+    `).trim();
+    const policiesAfter = psql(psqlBin, dataDir, port, `
+      select count(*)::text
+      from pg_policy p
+      join pg_class c on c.oid = p.polrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = 'teams';
+    `).trim();
+    assert.equal(column, 'text|YES');
+    assert.equal(policiesAfter, policiesBefore);
+    assert.notEqual(policiesAfter, '0');
     psql(psqlBin, dataDir, port, LIVE_SQL);
     psql(psqlBin, dataDir, port, `
       create or replace function public.rls_auto_enable()
