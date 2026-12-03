@@ -31,6 +31,9 @@ export interface WorkerBindings {
   JWT_JWKS_URL?: string;
   JWT_ISSUER?: string;
   JWT_AUDIENCE?: string;
+  GITHUB_TOKEN?: string;
+  GITHUB_REPO?: string;
+  GITHUB_INGEST_WORKFLOW?: string;
 }
 
 function configured(value: string | undefined): string | undefined {
@@ -49,6 +52,9 @@ export function workerBindingsToApiEnv(env: WorkerBindings): ApiEnv {
   const publicKey = configured(env.JWT_PUBLIC_KEY);
   const issuer = configured(env.JWT_ISSUER);
   const audience = configured(env.JWT_AUDIENCE);
+  const githubToken = configured(env.GITHUB_TOKEN);
+  const githubRepo = configured(env.GITHUB_REPO);
+  const githubIngestWorkflow = configured(env.GITHUB_INGEST_WORKFLOW);
   if (cors) api.CORS_ORIGINS = cors;
   if (supabaseUrl) api.SUPABASE_URL = supabaseUrl;
   if (serviceRole) api.SUPABASE_SERVICE_ROLE_KEY = serviceRole;
@@ -57,6 +63,9 @@ export function workerBindingsToApiEnv(env: WorkerBindings): ApiEnv {
   if (publicKey) api.JWT_PUBLIC_KEY = publicKey;
   if (issuer) api.JWT_ISSUER = issuer;
   if (audience) api.JWT_AUDIENCE = audience;
+  if (githubToken) api.GITHUB_TOKEN = githubToken;
+  if (githubRepo) api.GITHUB_REPO = githubRepo;
+  if (githubIngestWorkflow) api.GITHUB_INGEST_WORKFLOW = githubIngestWorkflow;
   return api;
 }
 

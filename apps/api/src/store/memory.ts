@@ -10,6 +10,8 @@ import type {
   NewLeague,
   PlayerClaimRecord,
   RequestPatch,
+  ScanRunRecord,
+  ScanRunStatus,
   StoredGrant,
   TeamRecord,
   TeamView,
@@ -21,6 +23,7 @@ import {
   StoreError,
   type AppStore,
   type CreateDisputeInput,
+  type CreateScanRunInput,
   type FplProfile,
   type FplProfileInput,
   type UpsertClaimInput,
@@ -51,6 +54,7 @@ export class InMemoryStore implements AppStore {
   private teamAliases = new Map<string, string[]>();
   private playerClaims = new Map<string, PlayerClaimRecord>();
   private claimDisputes = new Map<string, ClaimDisputeRecord>();
+  private scanRuns = new Map<string, ScanRunRecord>();
 
   addLeague(league: League): void {
     this.leagues = this.leagues.filter((item) => item.id !== league.id);
@@ -374,6 +378,76 @@ export class InMemoryStore implements AppStore {
     dispute.resolved_at = now;
     dispute.updated_at = now;
     return clone(dispute);
+  }
+
+  async findLeagueByCodeOrId(ccCode: string, ccLeagueId?: string | null): Promise<League | null> {
+    const upperCode = ccCode.trim().toUpperCase();
+    const clubId = (ccLeagueId ?? "").trim();
+    for (const league of this.leagues) {
+      const existingCode = (league.cc_code ?? league.code ?? "").trim().toUpperCase();
+      if (existingCode.length > 0 && existingCode === upperCode) return clone(league);
+      if (clubId.length > 0 && (league.cc_league_id ?? "").trim() === clubId) return clone(league);
+    }
+    return null;
+  }
+
+  async createScanRun(input: CreateScanRunInput): Promise<ScanRunRecord> {
+    const record: ScanRunRecord = {
+      id: crypto.randomUUID(),
+      trigger: input.trigger,
+      scope: clone(input.scope),
+      status: input.status ?? "queued",
+      started_at: null,
+      finished_at: null,
+      guard_report: null,
+    };
+    this.scanRuns.set(record.id, record);
+    return clone(record);
+  }
+
+  async updateScanRunStatus(
+    id: string,
+    status: ScanRunStatus,
+    guardReport?: Record<string, unknown> | null,
+  ): Promise<ScanRunRecord | null> {
+    const existing = this.scanRuns.get(id);
+    if (!existing) return null;
+    existing.status = status;
+    if (status === "running" && !existing.started_at) {
+      existing.started_at = new Date().toISOString();
+    }
+    if (status === "promoted" || status === "failed" || status === "guard_failed") {
+      existing.finished_at = new Date().toISOString();
+    }
+    if (guardReport !== undefined) {
+      existing.guard_report = guardReport ? clone(guardReport) : null;
+    }
+    return clone(existing);
+  }
+
+  async listUserLeagueRequests(userId: string): Promise<ScanRunRecord[]> {
+    const out: ScanRunRecord[] = [];
+    for (const run of this.scanRuns.values()) {
+      if (run.trigger !== "self_serve_league") continue;
+      if (run.scope.requested_by !== userId) continue;
+      out.push(clone(run));
+    }
+    return out.sort((a, b) => {
+      const ta = String(a.scope.requested_at ?? a.started_at ?? "");
+      const tb = String(b.scope.requested_at ?? b.started_at ?? "");
+      return tb.localeCompare(ta);
+    });
+  }
+
+  async findActiveLeagueScanRun(ccCode: string): Promise<ScanRunRecord | null> {
+    const upperCode = ccCode.trim().toUpperCase();
+    for (const run of this.scanRuns.values()) {
+      if (run.trigger !== "self_serve_league") continue;
+      if (run.status !== "queued" && run.status !== "running") continue;
+      const runCode = String(run.scope.cc_code ?? "").trim().toUpperCase();
+      if (runCode === upperCode) return clone(run);
+    }
+    return null;
   }
 
   private requireUser(userId: string): UserRecord {

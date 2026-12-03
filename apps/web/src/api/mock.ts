@@ -12,6 +12,10 @@ import type {
   CreatedLeague,
   CricketClaim,
   CricketClaimsList,
+  CricketLeagueRequestsList,
+  LeagueRequestRecord,
+  RequestNewLeagueBody,
+  RequestNewLeagueResponse,
   CricketDispute,
   Grant,
   ReportFakeBody,
@@ -587,6 +591,7 @@ export function createDemoApi(initial: Persona = 'player'): Api {
 
 
   const claimsList: CricketClaim[] = []
+  const leagueRequests: LeagueRequestRecord[] = []
   const disputesList: AdminEscalation[] = []
 
   function demoParsePlayerId(rawUrl: string): string | null {
@@ -784,6 +789,48 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       }
       return { claim: clone(saved), granted: true, verified_via: 'db' }
     },
+    async getCricketLeagueRequests(): Promise<CricketLeagueRequestsList> {
+      return { requests: clone(leagueRequests) }
+    },
+    async requestNewLeague(body: RequestNewLeagueBody): Promise<RequestNewLeagueResponse> {
+      const trimmed = body.league_url.trim()
+      let parsed: URL
+      try {
+        parsed = new URL(trimmed)
+      } catch {
+        throw new ApiError(400, "Enter a valid CricClubs league URL.", "invalid_league_url")
+      }
+      if (!parsed.hostname.toLowerCase().endsWith("cricclubs.com")) {
+        throw new ApiError(400, "Enter a valid CricClubs league URL.", "invalid_league_url")
+      }
+      const code = parsed.pathname.split("/").filter(Boolean)[0] ?? ""
+      if (!code) {
+        throw new ApiError(400, "Enter a valid CricClubs league URL.", "invalid_league_url")
+      }
+      const existing = leagues.find(l => (l.cc_code ?? l.code).toLowerCase() === code.toLowerCase())
+      if (existing) {
+        throw new ApiError(409, `${existing.name} is already available in CricScout.`, "league_exists")
+      }
+      const active = leagueRequests.find(r => r.cc_code.toLowerCase() === code.toLowerCase() && (r.status === "queued" || r.status === "running"))
+      if (active) {
+        throw new ApiError(409, `A scan for ${code} is already ${active.status}.`, "scan_in_progress")
+      }
+      const now = new Date().toISOString()
+      const rec: LeagueRequestRecord = {
+        id: `scan-${leagueRequests.length + 1}`,
+        status: "queued",
+        league_url: `https://cricclubs.com/${code}`,
+        cc_code: code,
+        cc_league_id: null,
+        league_name: body.league_name?.trim() || code,
+        requested_at: now,
+        started_at: null,
+        finished_at: null,
+        error: null,
+      }
+      leagueRequests.unshift(rec)
+      return { request: clone(rec), dispatched: true }
+    },
     async reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute> {
       const me = current()
       const ccId = demoParsePlayerId(body.player_url)
@@ -939,6 +986,12 @@ export function createGuestApi(): Api {
       throw new ApiError(401, 'Not signed in')
     },
     async reportFakeClaim() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async getCricketLeagueRequests() {
+      return { requests: [] }
+    },
+    async requestNewLeague() {
       throw new ApiError(401, 'Not signed in')
     },
     async adminListEscalations() {

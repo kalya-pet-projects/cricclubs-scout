@@ -8,6 +8,8 @@ import type {
   NewLeague,
   PlayerClaimRecord,
   RequestPatch,
+  ScanRunRecord,
+  ScanRunStatus,
   StoredGrant,
   TeamRecord,
   TeamView,
@@ -115,7 +117,25 @@ export interface TeamClaimStore {
   resolveClaimDispute(disputeId: string, action: 'approve' | 'reject', adminId: string): Promise<ClaimDisputeRecord>;
 }
 
-export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore, FplProfileStore, TeamClaimStore {}
+export interface CreateScanRunInput {
+  trigger: string;
+  scope: Record<string, unknown>;
+  status?: ScanRunStatus;
+}
+
+export interface LeagueScanStore {
+  findLeagueByCodeOrId(ccCode: string, ccLeagueId?: string | null): Promise<League | null>;
+  createScanRun(input: CreateScanRunInput): Promise<ScanRunRecord>;
+  updateScanRunStatus(
+    id: string,
+    status: ScanRunStatus,
+    guardReport?: Record<string, unknown> | null,
+  ): Promise<ScanRunRecord | null>;
+  listUserLeagueRequests(userId: string): Promise<ScanRunRecord[]>;
+  findActiveLeagueScanRun(ccCode: string): Promise<ScanRunRecord | null>;
+}
+
+export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore, FplProfileStore, TeamClaimStore, LeagueScanStore {}
 
 export interface DbResult {
   data: unknown;

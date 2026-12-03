@@ -11,6 +11,7 @@ import { parseCorsOrigins, resolveEnv } from './env.ts';
 import type { FplClient } from './fpl/client.ts';
 import { parseNewLeague, publicLeague } from './leagues/input.ts';
 import { createCricketClaimRoutes } from './routes/cricket-claims.ts';
+import { createCricketLeagueRoutes } from './routes/cricket-leagues.ts';
 import { createFplRoutes } from './routes/fpl.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { isValidPeriod, orderPeriods } from './store/periods.ts';
@@ -40,7 +41,7 @@ const MAX_REQUEST_TEXT = 200;
 
 type AppContext = Context<AppEnv>;
 
-export function createApp(deps?: AppDeps & { fpl?: FplClient; cricketFetch?: typeof fetch }): Hono<AppEnv> {
+export function createApp(deps?: AppDeps & { fpl?: FplClient; cricketFetch?: typeof fetch; githubFetch?: typeof fetch }): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   // Browsers omit Authorization on preflight, so CORS answers OPTIONS before auth.
@@ -309,6 +310,7 @@ export function createApp(deps?: AppDeps & { fpl?: FplClient; cricketFetch?: typ
 
   app.route('/api/fpl', createFplRoutes(deps?.fpl));
   app.route('/api/cricket', createCricketClaimRoutes(deps?.cricketFetch));
+  app.route('/api/cricket', createCricketLeagueRoutes({ cricclubsFetch: deps?.cricketFetch, githubFetch: deps?.githubFetch }));
 
   app.get('/api/admin/escalations', async (c) => {
     const claims = admin(c);

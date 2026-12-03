@@ -306,6 +306,35 @@ export interface ReportFakeBody {
   note?: string | null
 }
 
+export type ScanRunStatus = 'queued' | 'running' | 'guard_failed' | 'promoted' | 'failed'
+
+export interface LeagueRequestRecord {
+  id: string
+  status: ScanRunStatus
+  league_url: string
+  cc_code: string
+  cc_league_id: string | null
+  league_name: string
+  requested_at: string | null
+  started_at: string | null
+  finished_at: string | null
+  error: string | null
+}
+
+export interface RequestNewLeagueBody {
+  league_url: string
+  league_name?: string
+}
+
+export interface RequestNewLeagueResponse {
+  request: LeagueRequestRecord
+  dispatched: boolean
+}
+
+export interface CricketLeagueRequestsList {
+  requests: LeagueRequestRecord[]
+}
+
 export interface CricketClaimsList {
   claims: CricketClaim[]
   disputes: CricketDispute[]
@@ -325,6 +354,8 @@ export interface Api {
   getCricketClaims(): Promise<CricketClaimsList>
   claimTeam(body: ClaimTeamBody): Promise<ClaimTeamResponse>
   reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute>
+  getCricketLeagueRequests(): Promise<CricketLeagueRequestsList>
+  requestNewLeague(body: RequestNewLeagueBody): Promise<RequestNewLeagueResponse>
   adminListEscalations(status?: 'open' | 'approved' | 'rejected'): Promise<AdminEscalation[]>
   adminResolveEscalation(disputeId: string, action: 'approve' | 'reject'): Promise<AdminEscalation>
 }

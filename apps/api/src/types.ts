@@ -146,3 +146,15 @@ export interface ClaimDisputeRecord {
   created_at: string;
   updated_at: string;
 }
+
+export type ScanRunStatus = 'queued' | 'running' | 'guard_failed' | 'promoted' | 'failed';
+
+export interface ScanRunRecord {
+  id: string;
+  trigger: string;
+  scope: Record<string, unknown>;
+  status: ScanRunStatus;
+  started_at: string | null;
+  finished_at: string | null;
+  guard_report: Record<string, unknown> | null;
+}

@@ -614,15 +614,20 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
   text-transform: capitalize;
 }
 
-.claim-pill.status-open {
+.claim-pill.status-open,
+.claim-pill.status-queued,
+.claim-pill.status-running {
   background: rgba(217, 154, 43, 0.22);
 }
 
-.claim-pill.status-approved {
+.claim-pill.status-approved,
+.claim-pill.status-promoted {
   background: rgba(34, 153, 84, 0.22);
 }
 
-.claim-pill.status-rejected {
+.claim-pill.status-rejected,
+.claim-pill.status-failed,
+.claim-pill.status-guard_failed {
   background: rgba(204, 51, 51, 0.22);
 }
 

@@ -145,4 +145,30 @@ describe('Cricket Requests navigation, team claims, and Admin Escalations', () =
     expect(await screen.findByText(/transferred bay area falcons claim/i)).toBeInTheDocument()
     expect(screen.getByText(/no open claim escalations/i)).toBeInTheDocument()
   })
+
+  it('queues a new league scan and handles duplicate league errors in Add New League', async () => {
+    const user = userEvent.setup()
+    const api = createApi({ demo: true, persona: 'player' })
+    const me = await api.getMe()
+
+    render(
+      <MemoryRouter initialEntries={['/cricket/requests']}>
+        <CricketRequestsPage api={api} me={me} />
+      </MemoryRouter>,
+    )
+
+    const leagueUrlInput = await screen.findByLabelText(/cricclubs league url/i)
+    await user.type(leagueUrlInput, 'https://cricclubs.com/NACL')
+    await user.type(screen.getByLabelText(/league name/i), 'North America Cricket League')
+    await user.click(screen.getByRole('button', { name: /add new league/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/queued scan for north america cricket league/i)
+    expect(screen.getByText('Your league requests')).toBeInTheDocument()
+    expect(screen.getByText('Queued')).toBeInTheDocument()
+
+    // Duplicate league already in CricScout (DDCL)
+    await user.type(screen.getByLabelText(/cricclubs league url/i), 'https://cricclubs.com/DublinandDanvilleCricketLeague')
+    await user.click(screen.getByRole('button', { name: /add new league/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/already available in cricscout/i)
+  })
 })
