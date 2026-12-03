@@ -18,6 +18,8 @@ export interface TabItem {
   label: string
   /** Public preview. The tab stays visible and opens a sign-in prompt. */
   locked?: boolean
+  /** AI Scout tab. Stats & Data tabs leave this unset. */
+  ai?: boolean
 }
 
 const SHARED: TabItem[] = [
@@ -33,9 +35,9 @@ export function tabsForView(view: View): TabItem[] {
   if (view === 'self') {
     return [
       SHARED[0],
-      { id: 'strength', label: 'Our Strength' },
-      { id: 'weakness', label: 'Our Weakness' },
-      { id: 'prepare', label: 'Prepare Next Match' },
+      { id: 'strength', label: 'Our Strength', ai: true },
+      { id: 'weakness', label: 'Our Weakness', ai: true },
+      { id: 'prepare', label: 'Prepare Next Match', ai: true },
       ...SHARED.slice(1),
     ]
   }
@@ -45,13 +47,13 @@ export function tabsForView(view: View): TabItem[] {
       { id: 'stats', label: 'Player Stats' },
       { id: 'results', label: 'Results' },
       { id: 'players', label: 'Players', locked: true },
-      { id: 'beat', label: 'How to Beat Them', locked: true },
+      { id: 'beat', label: 'How to Beat Them', locked: true, ai: true },
       { id: 'grounds', label: 'Grounds', locked: true },
     ]
   }
   return [
     SHARED[0],
-    { id: 'beat', label: 'How to Beat Them' },
+    { id: 'beat', label: 'How to Beat Them', ai: true },
     ...SHARED.slice(1),
   ]
 }
