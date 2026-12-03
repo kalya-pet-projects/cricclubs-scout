@@ -5,19 +5,19 @@ import { bearerToken } from './auth/bearer.ts';
 import { parseClaims } from './auth/claims.ts';
 import { InputError, parseStoredGrants } from './auth/grants.ts';
 import type { TokenVerifier } from './auth/jwt.ts';
-import { DOSSIER_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
+import { DOSSIER_CACHE_CONTROL, DOSSIER_PUBLIC_CACHE_CONTROL, DOSSIER_VARY, dossierCacheKey, ifNoneMatch, quotedEtag } from './dossier/headers.ts';
 import { sanitizeDossier } from './dossier/sanitize.ts';
 import { parseCorsOrigins, resolveEnv, type ApiEnv } from './env.ts';
 import { parseNewLeague, publicLeague } from './leagues/input.ts';
 import { createDepsFromEnv, type AppDeps } from './store/index.ts';
 import { isValidPeriod, orderPeriods } from './store/periods.ts';
 import { StoreError, type AppStore } from './store/types.ts';
-import type { AccessClaims, AppStatus, RequestPatch, TeamRecord, UserRecord } from './types.ts';
+import type { AccessClaims, AppStatus, DossierView, RequestPatch, TeamRecord, TeamView, UserRecord } from './types.ts';
 
 type AppEnv = {
   Bindings: ApiEnv;
   Variables: {
-    claims: AccessClaims;
+    claims?: AccessClaims;
     store: AppStore;
     verify: TokenVerifier;
   };
@@ -68,7 +68,13 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
 
   app.use('/api/*', async (c, next) => {
     const token = bearerToken(c.req.header('authorization'));
-    if (!token) return jsonError(c, 401, 'unauthorized');
+    if (!token) {
+      if (isPublicRead(c)) {
+        await next();
+        return;
+      }
+      return jsonError(c, 401, 'unauthorized');
+    }
     try {
       const claims = parseClaims(await c.get('verify')(token));
       c.set('claims', claims);
@@ -83,6 +89,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
 
   app.get('/api/me', async (c) => {
     const claims = c.get('claims');
+    if (!claims) return jsonError(c, 401, 'unauthorized');
     const body: Record<string, unknown> = {
       id: claims.sub,
       status: claims.app_status,
@@ -106,6 +113,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
 
   app.patch('/api/me/request', async (c) => {
     const claims = c.get('claims');
+    if (!claims) return jsonError(c, 401, 'unauthorized');
     if (claims.app_status === 'revoked') return jsonError(c, 403, 'account_revoked');
     if (claims.app_status !== 'pending') return jsonError(c, 403, 'not_pending');
 
@@ -144,26 +152,19 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
   });
 
   app.get('/api/leagues', async (c) => {
-    const claims = approved(c);
-    if (claims instanceof Response) return claims;
+    const blocked = readGate(c);
+    if (blocked) return blocked;
     try {
-      const store = c.get('store');
-      const leagues = await store.listLeagues();
-      if (claims.app_role === 'admin') return c.json({ leagues: leagues.map(publicLeague) });
-      const visible = [];
-      for (const league of leagues) {
-        const teams = await store.listTeams(league.id);
-        if (canAccessLeague(claims, league.id, teams)) visible.push(publicLeague(league));
-      }
-      return c.json({ leagues: visible });
+      const leagues = await c.get('store').listLeagues();
+      return c.json({ leagues: leagues.map(publicLeague) });
     } catch (err) {
       return storeFailure(c, err);
     }
   });
 
   app.get('/api/leagues/:leagueId/teams', async (c) => {
-    const claims = approved(c);
-    if (claims instanceof Response) return claims;
+    const blocked = readGate(c);
+    if (blocked) return blocked;
     const leagueId = c.req.param('leagueId');
     try {
       const store = c.get('store');
@@ -171,23 +172,18 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       const league = leagues.find((item) => item.id === leagueId);
       if (!league) return jsonError(c, 404, 'not_found');
       const teams = await store.listTeams(leagueId);
-      if (claims.app_role !== 'admin' && !canAccessLeague(claims, leagueId, teams)) {
-        return jsonError(c, 403, 'forbidden');
-      }
-      const annotated = teams
-        .map((team) => annotateTeam(claims, team))
-        .filter((team): team is AnnotatedTeam => team !== null);
-      return c.json({ league_id: leagueId, teams: annotated });
+      return c.json({
+        league_id: leagueId,
+        teams: teams.map((team) => annotateTeam(c.get('claims'), team)),
+      });
     } catch (err) {
       return storeFailure(c, err);
     }
   });
 
   app.get('/api/teams/:teamId/dossier', async (c) => {
-    const claims = c.get('claims');
-    const blocked = accountBlock(claims);
-    if (blocked) return jsonError(c, 403, blocked);
-    if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
+    const blocked = readGate(c);
+    if (blocked) return blocked;
 
     const period = c.req.query('period');
     const selected = (period == null || period === '' ? 'last5' : period).trim();
@@ -197,12 +193,14 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       const store = c.get('store');
       const team = await store.getTeam(c.req.param('teamId'));
       if (!team) return jsonError(c, 404, 'not_found');
-      const view = resolveTeamView(claims, team.id, team.league_id, c.req.query('view'));
-      if (!view) return jsonError(c, 403, 'forbidden');
+      const claims = c.get('claims');
+      const granted = claims ? resolveTeamView(claims, team.id, team.league_id, c.req.query('view')) : null;
+      const view: DossierView = granted ?? 'anonymous';
+      const storedView: TeamView = view === 'anonymous' ? 'opponent' : view;
 
       const [snapshot, listed, leagues] = await Promise.all([
-        store.getSnapshot(team.id, selected, view),
-        store.listPeriods(team.id, view),
+        store.getSnapshot(team.id, selected, storedView),
+        store.listPeriods(team.id, storedView),
         store.listLeagues(),
       ]);
       if (!snapshot) return jsonError(c, 404, 'not_found');
@@ -210,7 +208,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
       const periods = listed.includes(selected) ? listed : orderPeriods([...listed, selected]);
       const key = dossierCacheKey(snapshot.version, team.id, selected, view, periods);
       const etag = quotedEtag(key);
-      c.header('Cache-Control', DOSSIER_CACHE_CONTROL);
+      c.header('Cache-Control', view === 'anonymous' ? DOSSIER_PUBLIC_CACHE_CONTROL : DOSSIER_CACHE_CONTROL);
       c.header('Vary', DOSSIER_VARY);
       c.header('ETag', etag);
       if (ifNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
@@ -350,12 +348,32 @@ interface AnnotatedTeam {
   name: string;
   logo: string | null;
   league_id: string;
-  view: 'self' | 'opponent';
+  view: DossierView;
   is_tagged: boolean;
+}
+
+function isPublicRead(c: AppContext): boolean {
+  if (c.req.method !== 'GET') return false;
+  const path = c.req.path;
+  if (path === '/api/leagues') return true;
+  if (/^\/api\/leagues\/[^/]+\/teams$/.test(path)) return true;
+  if (/^\/api\/teams\/[^/]+\/dossier$/.test(path)) return true;
+  return false;
+}
+
+/** Anonymous callers pass. Pending and revoked callers stay blocked. */
+function readGate(c: AppContext): Response | null {
+  const claims = c.get('claims');
+  if (!claims) return null;
+  const blocked = accountBlock(claims);
+  if (blocked) return jsonError(c, 403, blocked);
+  if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
+  return null;
 }
 
 function approved(c: AppContext): AccessClaims | Response {
   const claims = c.get('claims');
+  if (!claims) return jsonError(c, 401, 'unauthorized');
   const blocked = accountBlock(claims);
   if (blocked) return jsonError(c, 403, blocked);
   if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
@@ -375,22 +393,18 @@ function accountBlock(claims: AccessClaims): 'account_pending' | 'account_revoke
   return null;
 }
 
-function canAccessLeague(claims: AccessClaims, leagueId: string, teams: TeamRecord[]): boolean {
-  if (claims.app_role === 'admin' && claims.app_status === 'approved') return true;
-  if (claims.grants.some((grant) => grant.scope === 'league' && grant.league === leagueId)) return true;
-  if (claims.grants.some((grant) => teams.some((team) => team.id === grant.team))) return true;
-  if (claims.tagged_team_ids.some((id) => teams.some((team) => team.id === id))) return true;
-  return false;
-}
-
-function annotateTeam(claims: AccessClaims, team: TeamRecord): AnnotatedTeam | null {
-  const view = resolveTeamView(claims, team.id, team.league_id, null);
-  if (!view) return null;
-  return {
+function annotateTeam(claims: AccessClaims | undefined, team: TeamRecord): AnnotatedTeam {
+  const base = {
     id: team.id,
     name: team.name,
     logo: team.logo,
     league_id: team.league_id,
+  };
+  if (!claims) return { ...base, view: 'anonymous', is_tagged: false };
+  const view = resolveTeamView(claims, team.id, team.league_id, null);
+  if (!view) return { ...base, view: 'anonymous', is_tagged: false };
+  return {
+    ...base,
     view,
     is_tagged: isTagged(claims, team.id),
   };

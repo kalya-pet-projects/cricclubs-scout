@@ -16,6 +16,8 @@ export const BEAT_AREAS = [
 export interface TabItem {
   id: string
   label: string
+  /** Public preview. The tab stays visible and opens a sign-in prompt. */
+  locked?: boolean
 }
 
 const SHARED: TabItem[] = [
@@ -35,6 +37,16 @@ export function tabsForView(view: View): TabItem[] {
       { id: 'weakness', label: 'Our Weakness' },
       { id: 'prepare', label: 'Prepare Next Match' },
       ...SHARED.slice(1),
+    ]
+  }
+  if (view === 'anonymous') {
+    return [
+      SHARED[0],
+      { id: 'stats', label: 'Player Stats' },
+      { id: 'results', label: 'Results' },
+      { id: 'grounds', label: 'Grounds' },
+      { id: 'players', label: 'Players', locked: true },
+      { id: 'beat', label: 'How to Beat Them', locked: true },
     ]
   }
   return [

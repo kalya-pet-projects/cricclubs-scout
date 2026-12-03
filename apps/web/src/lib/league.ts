@@ -18,17 +18,15 @@ export function leaguesFromGrants(grants: Me['grants']): League[] {
   return [...seen.values()]
 }
 
-/** Admins see the catalog. Everyone else is limited to leagues on their grants. */
-export function accessibleLeagues(me: Me, fromApi: League[]): League[] {
-  const fromGrants = leaguesFromGrants(me.grants)
-  if (me.role === 'admin' && me.status === 'approved') {
-    return fromApi.length ? fromApi : fromGrants
-  }
-  if (!fromApi.length) return fromGrants
-  if (!fromGrants.length) return []
-  const allowed = new Set(fromGrants.map(league => league.id))
-  const filtered = fromApi.filter(league => allowed.has(league.id))
-  return filtered.length ? filtered : fromGrants
+/**
+ * Everyone can browse the catalog the API returns, including guests and
+ * signed-in users without a grant. Grants are only a fallback when that
+ * request fails.
+ */
+export function accessibleLeagues(me: Me | null, fromApi: League[]): League[] {
+  if (fromApi.length) return fromApi
+  if (!me) return []
+  return leaguesFromGrants(me.grants)
 }
 
 export function teamsForLeague(teams: TeamSummary[], leagueId: string | null): TeamSummary[] {
@@ -42,7 +40,7 @@ export function teamsForLeague(teams: TeamSummary[], leagueId: string | null): T
 export function pickInitialLeague(
   leagues: League[],
   teams: TeamSummary[],
-  me: Me,
+  me: Me | null,
   savedLeague: string | null,
   savedTeam: string | null,
 ): string | null {
@@ -51,7 +49,7 @@ export function pickInitialLeague(
     const team = teams.find(item => item.id === savedTeam)
     if (team && leagues.some(league => league.id === team.league_id)) return team.league_id
   }
-  const taggedGrant = me.grants.find(grant => grant.is_tagged && leagues.some(league => league.id === grant.league_id))
+  const taggedGrant = me?.grants.find(grant => grant.is_tagged && leagues.some(league => league.id === grant.league_id))
   if (taggedGrant) return taggedGrant.league_id
   const taggedTeam = teams.find(team => (team.is_tagged || team.group === 'mine') && leagues.some(league => league.id === team.league_id))
   if (taggedTeam) return taggedTeam.league_id

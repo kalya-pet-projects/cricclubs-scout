@@ -64,7 +64,8 @@ test('/health and /api/* go through Hono and do not call ASSETS', async () => {
   const me = await worker.fetch(new Request('https://cricscout.test/api/me'), env);
   assert.equal(me.status, 401);
   const leagues = await worker.fetch(new Request('https://cricscout.test/api/leagues'), env);
-  assert.equal(leagues.status, 401);
+  assert.equal(leagues.status, 200);
+  assert.deepEqual(await leagues.json(), { leagues: [] });
   assert.deepEqual(seen, []);
 });
 

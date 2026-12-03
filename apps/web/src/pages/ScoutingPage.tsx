@@ -16,7 +16,8 @@ import {
 } from '../lib/league'
 import { periodOptions, tabsForView } from '../lib/tabs'
 
-export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me; onSignOut?: () => void }) {
+export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me | null; onSignOut?: () => void }) {
+  const guest = meProp === null
   const [me, setMe] = useState<Me | null>(meProp ?? null)
   const [leagues, setLeagues] = useState<League[]>([])
   const [teams, setTeams] = useState<TeamSummary[]>([])
@@ -36,7 +37,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
     setLoading(true)
     setError(null)
     ;(async () => {
-      const who = meProp ?? await api.getMe()
+      const who = guest ? null : (meProp ?? await api.getMe())
       let fromApi: League[] = []
       try {
         fromApi = await api.getLeagues()
@@ -71,7 +72,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
       setLoading(false)
     })
     return () => { cancel = true }
-  }, [api, meProp])
+  }, [api, guest, meProp])
 
   useEffect(() => {
     if (!teamId) return
@@ -163,7 +164,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           <section className="welcome">
             <div className="wball" aria-hidden="true" />
             <h1>No team <span>yet.</span></h1>
-            <p>{leagues.length ? 'No teams are available in this league yet.' : 'An admin has to tag you to a team before scouting opens.'}</p>
+            <p>{leagues.length ? 'No teams are available in this league yet.' : guest ? 'No public leagues are available yet.' : 'An admin has to tag you to a team before scouting opens.'}</p>
           </section>
         </main>
       ) : null}
@@ -175,7 +176,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
                 <div className="dock-face"><TeamBadge name={dossier.team.name} logo={dossier.team.logo} /></div>
                 <div className="dock-id">
                   <div className="dock-name" title={dossier.team.name}>{dossier.team.name}</div>
-                  <div className="dock-sub">{dossier.view === 'self' ? 'My Team' : 'Opponent'} · {dossier.period.label} · {dossier.match_count} matches</div>
+                  <div className="dock-sub">{dossier.view === 'self' ? 'My Team' : dossier.view === 'anonymous' ? 'Guest' : 'Opponent'} · {dossier.period.label} · {dossier.match_count} matches</div>
                   <div className="scan-when">{dossier.scan_line}</div>
                 </div>
                 <div className="dock-period">
@@ -201,13 +202,15 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
                     id={`tab-${item.id}`}
                     aria-selected={tab === item.id}
                     aria-controls="panel"
-                    className={tab === item.id ? 'on' : ''}
+                    className={[tab === item.id ? 'on' : '', item.locked ? 'locked' : ''].filter(Boolean).join(' ')}
+                    title={item.locked ? 'Sign in to unlock' : undefined}
                     onClick={() => {
                       setTab(item.id)
                       window.scrollTo(0, 0)
                     }}
                   >
                     {item.label}
+                    {item.locked ? <span className="tab-lock" aria-hidden="true">🔒</span> : null}
                   </button>
                 ))}
               </div>

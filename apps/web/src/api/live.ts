@@ -253,7 +253,15 @@ function normalizeCreatedLeague(raw: unknown): CreatedLeague {
 
 function normalizeTeam(raw: unknown, leagueId: string): TeamSummary {
   const team = isRecord(raw) ? raw : {}
-  const view: View = team.view === 'self' ? 'self' : team.view === 'opponent' ? 'opponent' : team.is_tagged === true ? 'self' : 'opponent'
+  const view: View = team.view === 'self'
+    ? 'self'
+    : team.view === 'anonymous'
+      ? 'anonymous'
+      : team.view === 'opponent'
+        ? 'opponent'
+        : team.is_tagged === true
+          ? 'self'
+          : 'opponent'
   return {
     id: text(team.id),
     name: text(team.name),
@@ -270,17 +278,18 @@ function normalizeTeam(raw: unknown, leagueId: string): TeamSummary {
 export function normalizeDossier(raw: unknown, teamId: string): Dossier {
   const body = isRecord(raw) ? raw : {}
   if (isUiDossier(body) && !isSnapshotDossier(body)) {
-    const view = body.view === 'self' || body.view === 'opponent' ? body.view : 'opponent'
+    const view = body.view === 'self' || body.view === 'opponent' || body.view === 'anonymous' ? body.view : 'opponent'
     const dossier = body as unknown as Dossier
     return isolateView({ ...dossier, view, periods: arrangePeriods(periodOptions(dossier.periods)) }, view)
   }
-  const view: View = body.view === 'self' ? 'self' : 'opponent'
+  const view: View = body.view === 'self' ? 'self' : body.view === 'anonymous' ? 'anonymous' : 'opponent'
+  const scoutingPlayers = view === 'anonymous' ? undefined : body.players
   const team = isRecord(body.team) ? body.team : {}
   const periodId = text(body.period) || 'last5'
   const period = { id: isBothPeriod({ id: periodId, label: periodId }) ? 'last5' : periodId, label: periodLabel(periodId) }
   const periods = periodChoices(body.periods, period)
   const teamName = text(team.name) || text(body.team_name) || 'Team'
-  const overview = mapOverview(body.overview, body.players)
+  const overview = mapOverview(body.overview, scoutingPlayers)
   const matchCount = isRecord(body.overview) && typeof body.overview.matches === 'number'
     ? body.overview.matches
     : typeof body.match_count === 'number'
@@ -301,8 +310,8 @@ export function normalizeDossier(raw: unknown, teamId: string): Dossier {
     match_count: matchCount,
     scan_line: formatScanLine(scannedAt(body)),
     overview,
-    players: mapPlayers(body.players, body.player_stats),
-    stats: mapStats(body.player_stats ?? body.stats, body.players),
+    players: mapPlayers(scoutingPlayers, body.player_stats),
+    stats: mapStats(body.player_stats ?? body.stats, scoutingPlayers),
     results: mapResults(body.results),
     grounds: mapGrounds(body.grounds),
     how_to_beat: view === 'opponent' ? mapBeat(body.how_to_beat_them ?? body.how_to_beat) : undefined,

@@ -2,7 +2,7 @@ import { createApp } from '../src/app.ts';
 import type { TokenVerifier } from '../src/auth/jwt.ts';
 import { dossierCacheKey, quotedEtag } from '../src/dossier/headers.ts';
 import { InMemoryStore } from '../src/store/memory.ts';
-import type { AccessClaims, DossierPayload, DossierSnapshot, TeamView, UserRecord } from '../src/types.ts';
+import type { AccessClaims, DossierPayload, DossierSnapshot, DossierView, UserRecord } from '../src/types.ts';
 
 export const MARKER = {
   strength: 'SELF_ONLY_our_strength',
@@ -84,7 +84,7 @@ export function dossierEtag(
   version: number,
   teamId: string,
   period: string,
-  view: TeamView,
+  view: DossierView,
   periods: readonly string[],
 ): string {
   return quotedEtag(dossierCacheKey(version, teamId, period, view, periods));

@@ -268,10 +268,10 @@ describe('league and team selectors', () => {
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
   })
 
-  it('keeps a player inside granted leagues and lets an admin see the full catalog', async () => {
+  it('lets every signed-in user browse the full league catalog', async () => {
     const player = granted([ALPHA])
     const { unmount } = renderScout(multiLeagueApi(player), player)
-    expect(optionLabels(await screen.findByLabelText('League'))).toEqual(['DDCL'])
+    expect(optionLabels(await screen.findByLabelText('League'))).toEqual(['DDCL', 'NACL'])
     unmount()
 
     sessionStorage.clear()

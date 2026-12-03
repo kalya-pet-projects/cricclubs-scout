@@ -249,7 +249,7 @@ export function mapStats(value: unknown, players: unknown): Dossier['stats'] {
       })),
       'Catches, keeper catches, run outs, and stumpings in this window.',
     ),
-    total: officialTable(players),
+    total: officialTable(players, stats),
   }
 }
 
@@ -347,6 +347,27 @@ export function mapPrepare(value: unknown): PrepareNext | undefined {
 }
 
 export function isolateView(dossier: Dossier, view: View): Dossier {
+  if (view === 'anonymous') {
+    const next: Dossier = {
+      ...dossier,
+      view,
+      players: {
+        batters: [],
+        bowlers: [],
+        economical: [],
+        fielders: [],
+        slow: [],
+        expensive: [],
+        low: [],
+        qualifier_note: dossier.players.qualifier_note,
+      },
+    }
+    delete next.how_to_beat
+    delete next.strength
+    delete next.weakness
+    delete next.prepare
+    return next
+  }
   if (view === 'opponent') {
     const next: Dossier = { ...dossier, view }
     delete next.strength
@@ -442,8 +463,15 @@ function mapBeatArea(raw: unknown): BeatArea | null {
   }
 }
 
-function officialTable(players: unknown): StatTable {
-  const rows = Array.isArray(players) ? players.filter(isRecord).filter(row => isRecord(row.official_points)) : []
+function pointRows(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isRecord).filter(row => isRecord(row.official_points))
+}
+
+function officialTable(players: unknown, stats?: unknown): StatTable {
+  const fromPlayers = pointRows(players)
+  const fromStats = isRecord(stats) ? pointRows(stats.total) : []
+  const rows = fromPlayers.length ? fromPlayers : fromStats
   return table(
     [
       { key: 'name', label: 'Player' },

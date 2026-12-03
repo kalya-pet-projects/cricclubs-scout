@@ -155,16 +155,23 @@ export function Shell({
         </div>
         <div className="side-foot">
           {me ? (
-            <div className="side-id">
-              <b className="side-name">{name}</b>
-              <span className={`role-badge ${me.role === 'admin' ? 'admin' : 'player'}`}>{role}</span>
-              {email ? <span className="side-email">{email}</span> : null}
-            </div>
-          ) : null}
-          <button type="button" className="ghost side-out" onClick={() => { dismiss(); onSignOut?.() }}>
-            <span className="nav-mark" aria-hidden="true">↪</span>
-            <span className="nav-text">Sign out</span>
-          </button>
+            <>
+              <div className="side-id">
+                <b className="side-name">{name}</b>
+                <span className={`role-badge ${me.role === 'admin' ? 'admin' : 'player'}`}>{role}</span>
+                {email ? <span className="side-email">{email}</span> : null}
+              </div>
+              <button type="button" className="ghost side-out" onClick={() => { dismiss(); onSignOut?.() }}>
+                <span className="nav-mark" aria-hidden="true">↪</span>
+                <span className="nav-text">Sign out</span>
+              </button>
+            </>
+          ) : (
+            <Link to="/signin" className="ghost side-out" onClick={dismiss}>
+              <span className="nav-mark" aria-hidden="true">→</span>
+              <span className="nav-text">Sign in</span>
+            </Link>
+          )}
         </div>
       </aside>
       <div className="shell-main">
@@ -181,6 +188,7 @@ export function Shell({
               <span aria-hidden="true">☰</span>
             </button>
             <Brand compact />
+            {me ? null : <Link to="/signin" className="btn bar-signin">Sign in</Link>}
           </div>
           {picks ? <div className="bar-picks">{picks}</div> : null}
         </div>

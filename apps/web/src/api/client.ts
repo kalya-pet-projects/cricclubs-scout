@@ -1,4 +1,4 @@
-import { ApiError, createDemoApi } from './mock'
+import { ApiError, createDemoApi, createGuestApi } from './mock'
 import { createLiveApi as createLiveClient } from './live'
 import type { Api, Persona } from './types'
 
@@ -29,7 +29,7 @@ export function createApi(options: ApiOptions = {}): Api {
 
 let accessToken: string | null = null
 let transport: 'auto' | 'mock' | 'live' = 'auto'
-let demoApi: Api = createDemoApi('player')
+let demoApi: Api = createGuestApi()
 const liveApi = createLiveApi({ getToken: () => accessToken })
 
 export function setAccessToken(token: string | null): void {
@@ -42,6 +42,11 @@ export function setApiTransport(mode: 'auto' | 'mock' | 'live'): void {
 
 export function setDemoPersona(persona: Persona): void {
   demoApi = createDemoApi(persona)
+}
+
+/** Signed-out demo catalog. Public preview only. */
+export function setGuestApi(): void {
+  demoApi = createGuestApi()
 }
 
 export function supabaseConfigured(): boolean {

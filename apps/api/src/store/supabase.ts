@@ -35,6 +35,8 @@ import { StoreError, type AppStore, type DbClient, type DbQuery, type DbResult }
  *
  * Authorization does not use the caller's Supabase JWT against RLS.
  * The API checks the access token, then reads with the service role.
+ * Public league, team, and anonymous dossier reads use this same service-role
+ * client. The route sanitizes those dossiers. No anon key and no RLS change.
  * Each snapshot row is one view; the highest version is the current payload.
  * Triggers own `users.membership_version` (status, role, and admin_grants).
  */

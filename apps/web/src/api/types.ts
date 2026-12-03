@@ -1,7 +1,7 @@
 export type Role = 'admin' | 'player'
 export type Status = 'pending' | 'approved' | 'revoked'
 export type Scope = 'league' | 'team'
-export type View = 'self' | 'opponent'
+export type View = 'self' | 'opponent' | 'anonymous'
 export type Persona = 'admin' | 'player' | 'pending'
 export type PlayerRole = 'bat' | 'bowl' | 'wk' | 'ar'
 export type FormBadge = 'hot' | 'cold' | 'steady'
@@ -68,7 +68,7 @@ export interface TeamSummary {
   logo: string | null
   league_id: string
   league_name: string
-  /** Server access view. `self` is the tagged team; `opponent` is everyone else. */
+  /** Server access view. `self` is tagged, `opponent` is granted, `anonymous` is the public preview. */
   view: View
   /** Derived from `view` for the My Team / Opponents selector. */
   group: 'mine' | 'opponent'

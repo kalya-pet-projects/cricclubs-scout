@@ -678,6 +678,66 @@ export function createDemoApi(initial: Persona = 'player'): Api {
   }
 }
 
+/** Signed-out demo. Every league is browsable as a public preview. */
+export function createGuestApi(): Api {
+  const catalog = createDemoApi('admin')
+  return {
+    async getMe() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async patchRequest() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    getLeagues: () => catalog.getLeagues(),
+    async getTeams(leagueId) {
+      const teams = await catalog.getTeams(leagueId)
+      return teams.map(team => ({
+        ...team,
+        view: 'anonymous' as const,
+        group: 'opponent' as const,
+        is_tagged: false,
+        next_opponent: team.id === VODOO,
+      }))
+    },
+    async getDossier(teamId, period) {
+      const dossier = await catalog.getDossier(teamId, period)
+      return {
+        ...dossier,
+        view: 'anonymous',
+        players: {
+          batters: [],
+          bowlers: [],
+          economical: [],
+          fielders: [],
+          slow: [],
+          expensive: [],
+          low: [],
+          qualifier_note: 'Sign in to see players to watch.',
+        },
+        how_to_beat: undefined,
+        strength: undefined,
+        weakness: undefined,
+        prepare: undefined,
+      }
+    },
+    async adminList() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminApprove() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminGrants() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminRevoke() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminCreateLeague() {
+      throw new ApiError(401, 'Not signed in')
+    },
+  }
+}
+
 const CLUB_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/
 
 /** Demo stand-in for the API club id / CricClubs URL parser. */
