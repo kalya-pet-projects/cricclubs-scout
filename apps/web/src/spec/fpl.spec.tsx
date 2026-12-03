@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -554,5 +554,244 @@ describe('FPL scouting tabs', () => {
     expect(plan).toHaveTextContent('Captain a sword from your differentials (Palmer).')
     expect(plan).toHaveTextContent('Triple Captain is still available')
     expect(plan).toHaveTextContent('wildcard, 3xc')
+  })
+})
+
+function outsideReport(comparison = true): ScoutReport {
+  const leader = standing({
+    entry_id: 501,
+    team_name: 'Town XI',
+    manager_name: 'Alex',
+    rank: 1,
+    total_points: 1600,
+    cushion_over_second: 100,
+  })
+  const chaser = standing({
+    entry_id: 502,
+    team_name: 'Second XI',
+    manager_name: 'Blair',
+    rank: 2,
+    total_points: 1500,
+    gap_to_first: 100,
+  })
+  const me = standing({
+    entry_id: 6981430,
+    team_name: 'Kalya19',
+    manager_name: 'Kunal Ugale',
+    rank: 0,
+    total_points: 1400,
+    gap_to_first: 200,
+    is_my_team: true,
+    in_league: false,
+    captain_name: 'Salah',
+    chips_remaining: ['wildcard', 'wildcard', 'freehit', '3xc'],
+  })
+  return {
+    league: {
+      id: 12,
+      name: 'Ipswich Town',
+      current_gw: 15,
+      next_gw: 16,
+      manager_count: 2,
+      my_team_id: 6981430,
+    },
+    standings: [leader, chaser],
+    my_team: {
+      entry_id: 6981430,
+      team_name: 'Kalya19',
+      manager_name: 'Kunal Ugale',
+      in_league: false,
+      rank: null,
+      total_points: 1400,
+      gw_points: 55,
+      gap_to_first: 200,
+      captain_name: 'Salah',
+      active_chip: null,
+      chips_used: ['bboost'],
+      chips_remaining: ['wildcard', 'wildcard', 'freehit', '3xc'],
+    },
+    effective_ownership: [
+      scoutPlayer({
+        id: 1,
+        name: 'Salah',
+        classification: 'shield',
+        ownership_pct: 100,
+        effective_ownership_pct: 150,
+        owned_by_me: true,
+        captained_by_me: true,
+        form: 8.5,
+        price: 14.5,
+      }),
+      scoutPlayer({
+        id: 3,
+        name: 'Haaland',
+        team_short: 'MCI',
+        position: 'FWD',
+        classification: 'threat',
+        ownership_pct: 50,
+        effective_ownership_pct: 100,
+        owned_by_me: false,
+        form: 7.5,
+        price: 15,
+      }),
+      scoutPlayer({
+        id: 2,
+        name: 'Palmer',
+        team_short: 'CHE',
+        classification: 'neutral',
+        ownership_pct: 0,
+        effective_ownership_pct: 0,
+        owned_by_me: true,
+        form: 9.1,
+        price: 10.8,
+      }),
+    ],
+    rival_comparison: comparison ? {
+      my_team: me,
+      rival_team: leader,
+      points_gap: -200,
+      shared_players: [salah],
+      my_differentials: [palmer],
+      rival_differentials: [haaland],
+      captain_shield_vs_sword: {
+        shield_pick: { id: salah.id, name: salah.name, form: salah.form, position: salah.position },
+        sword_pick: { id: palmer.id, name: palmer.name, form: palmer.form, position: palmer.position },
+        reasoning: 'You trail by 200. Palmer is the sword, the captaincy that can close the gap. Salah is the shield if you would rather limit the damage.',
+      },
+      fixture_swing: {
+        gameweeks: [16, 17, 18],
+        my_avg_fdr: 2,
+        rival_avg_fdr: 4.5,
+        advantage: 'mine',
+        my_players: [{ ...palmer, avg_fdr: 2 }],
+        rival_players: [{ ...haaland, avg_fdr: 4.5 }],
+      },
+    } : null,
+    transfer_and_chip_plan: {
+      recommendations: [
+        'The gap to first is 200. Copying the template will not close it.',
+        'A Wildcard is still available. Use it to rebuild around your differentials and the easier fixtures.',
+        'Triple Captain is still available and your differentials have the easier run.',
+        'Chips still available: wildcard, freehit, 3xc.',
+      ],
+    },
+  }
+}
+
+describe('FPL team outside the mini-league', () => {
+  function outsideApi(report: ScoutReport = outsideReport()): FplApi {
+    return {
+      getProfile: vi.fn(async () => ({
+        linked: true,
+        profile: {
+          fpl_team_id: 6981430,
+          team_name: 'Kalya19',
+          manager_name: 'Kunal Ugale',
+          pinned_league_ids: [12],
+          overall_points: 1400,
+          overall_rank: 250000,
+          current_event: 15,
+        },
+        discovered_leagues: [{ id: 12, name: 'Ipswich Town', entry_rank: null, entry_last_rank: null, pinned: true }],
+      })),
+      putProfile: vi.fn(),
+      getScout: vi.fn(async () => report),
+    }
+  }
+
+  it('keeps rival scout, chips, and ownership when the linked team is not in league 12', async () => {
+    const user = userEvent.setup()
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={outsideApi()} />)
+
+    expect(await screen.findByText('15 / 16')).toBeInTheDocument()
+    expect(document.querySelector('.fpl-dock .dock-name')).toBeNull()
+    expect(document.querySelector('.fpl-dock')).not.toHaveTextContent('managers')
+    const head = document.querySelector('.fpl-head') as HTMLElement
+    expect(within(head).getByRole('tab', { name: 'Overview' })).toBeInTheDocument()
+    expect(within(head).getByRole('button', { name: '+ Add Mini-League ID' })).toBeInTheDocument()
+    expect(within(head).getByRole('button', { name: 'Team ID / Settings' })).toBeInTheDocument()
+
+    const rank = screen.getByText('Not in league').closest('.tile') as HTMLElement
+    expect(rank).toHaveTextContent('—')
+    expect(screen.getByText('200')).toBeInTheDocument()
+    const chips = document.querySelector('.chips-remaining') as HTMLElement
+    expect(within(chips).getByText('Wildcard ×2')).toHaveClass('is-available')
+    expect(within(chips).getByText('Free Hit')).toHaveClass('is-available')
+    expect(within(chips).getByText('Triple Captain')).toHaveClass('is-available')
+    expect(within(chips).getByText('Bench Boost')).toHaveClass('is-spent')
+    const table = screen.getByRole('table', { name: 'Mini-league standings' })
+    expect(within(table).queryByText('My Team')).not.toBeInTheDocument()
+    expect(within(table).queryByText('Kalya19')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Rival Scout' }))
+    expect(screen.queryByText(/Add your FPL team id/)).not.toBeInTheDocument()
+    expect(screen.getByText('You trail by 200')).toBeInTheDocument()
+    expect(screen.getByText('Kalya19')).toBeInTheDocument()
+    expect(screen.getByText(/Kunal Ugale · Not in league/)).toBeInTheDocument()
+    expect(screen.getAllByText('Salah').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'My differentials' }).closest('section')).toHaveTextContent('Palmer')
+    expect(screen.getByText('Your differentials have the easier run')).toBeInTheDocument()
+    expect(screen.getByText('GW 16, 17, 18')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'EO & Differentials' }))
+    const ownership = screen.getByRole('table', { name: 'Effective ownership' })
+    const salah = within(ownership).getByText('Salah').closest('tr') as HTMLElement
+    expect(within(salah).getByText('Owned')).toBeInTheDocument()
+    expect(within(salah).getByText('Captained')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Transfer & Chip Plan' }))
+    const plan = screen.getByRole('heading', { name: 'Transfer & chip plan' }).closest('section') as HTMLElement
+    expect(plan).toHaveTextContent('The gap to first is 200.')
+    expect(plan).toHaveTextContent('Wildcard')
+    expect(within(plan).getByText('Wildcard ×2')).toBeInTheDocument()
+  })
+
+  it('does not ask a linked manager to add a team id when the rival scout is empty', async () => {
+    const user = userEvent.setup()
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={outsideApi(outsideReport(false))} />)
+    expect(await screen.findByText('Not in league')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Rival Scout' }))
+    expect(screen.getByText('No rival to compare in this mini-league.')).toBeInTheDocument()
+    expect(screen.queryByText(/Add your FPL team id/)).not.toBeInTheDocument()
+  })
+})
+
+describe('FPL dialog dismiss', () => {
+  it('closes add and settings from the icon, escape, and the backdrop', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi(leagueId => alphaReport(leagueId))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+    expect(await screen.findByLabelText('Mini-league')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '+ Add Mini-League ID' }))
+    const add = screen.getByRole('dialog', { name: 'Add a mini-league' })
+    const close = within(add).getByRole('button', { name: 'Close' })
+    expect(close).toHaveClass('fpl-dialog-x')
+    expect(close).not.toHaveClass('ghost')
+    expect(close).not.toHaveClass('btn')
+    await user.click(screen.getByLabelText('Mini-league ID'))
+    expect(screen.getByRole('dialog', { name: 'Add a mini-league' })).toBeInTheDocument()
+    fireEvent.click(add)
+    expect(screen.getByRole('dialog', { name: 'Add a mini-league' })).toBeInTheDocument()
+    await user.click(close)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '+ Add Mini-League ID' }))
+    expect(screen.getByRole('dialog', { name: 'Add a mini-league' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '+ Add Mini-League ID' }))
+    const reopened = screen.getByRole('dialog', { name: 'Add a mini-league' })
+    fireEvent.click(reopened.parentElement as HTMLElement)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Team ID / Settings' }))
+    const settings = screen.getByRole('dialog', { name: 'Team ID / Settings' })
+    expect(within(settings).getByRole('button', { name: 'Close' })).toHaveClass('fpl-dialog-x')
+    await user.click(screen.getByLabelText('FPL Team ID'))
+    expect(screen.getByRole('dialog', { name: 'Team ID / Settings' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

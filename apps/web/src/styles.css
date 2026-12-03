@@ -283,9 +283,7 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .plain-page>.app-foot{margin-top:0}
 .app-foot{display:flex;justify-content:space-between;align-items:flex-end;gap:14px 28px;width:100%;margin:0;padding:18px 16px 16px;border-top:1px solid var(--line);text-align:left;font-size:12px;color:#d7e7dc}
 .foot-copy{margin:0;font-weight:600;letter-spacing:.01em}
-.foot-lockup{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:max-content;max-width:min(100%,260px)}
 .foot-tag{margin:0;font:700 10.5px/1.3 var(--body);letter-spacing:.11em;text-transform:uppercase;color:#d7e7dc;white-space:nowrap}
-.bolt-stepper{width:100%;max-width:260px;height:16px;display:block;filter:drop-shadow(0 0 6px rgba(124,232,26,.45))}
 .soon-panel{padding-top:22px}
 .soon-panel .trophy-mark{width:72px;height:72px;margin-bottom:14px}
 .soon-kicker{display:flex;align-items:center;gap:8px;margin:0 0 10px;color:var(--mut);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
@@ -298,8 +296,8 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .soon-back{margin:18px 0 0}
 .soon-back .ghost{display:inline-flex}
 @media (max-width:720px){
-  .app-foot{flex-direction:column;align-items:flex-start}
-  .foot-lockup{align-items:stretch}
+  .app-foot{flex-direction:column-reverse;align-items:flex-start}
+  .foot-tag{text-align:left}
 }
 @media (max-width:420px){
   .bar-top .wordmark{font-size:17px}
@@ -312,6 +310,12 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 /* Premier League mini-league scouting */
 .fpl-main{max-width:1120px;width:100%}
 .fpl-sheet{max-width:1120px;margin:0 auto;padding:12px 12px 0}
+.fpl-dialog-back{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:16px;background:rgba(4,10,8,.72)}
+.fpl-dialog{position:relative;width:min(520px,100%);max-height:min(86dvh,760px);overflow:auto}
+.fpl-dialog .card{margin:0}
+.fpl-dialog-x{position:absolute;top:8px;right:8px;z-index:1;display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:#9fb5a8;font:400 22px/1 var(--body);cursor:pointer}
+.fpl-dialog-x:hover{color:#eef5f0;background:transparent}
+.fpl-dialog h1,.fpl-dialog h2{padding-right:28px}
 .fpl-signin{max-width:1120px;margin:10px auto 0;padding:0 16px}
 .fpl-signin a{color:#7ce81a;font-weight:800}
 .fpl-picks{display:flex;flex-wrap:wrap;gap:8px 12px;width:100%;min-width:0;align-items:flex-end}
@@ -344,11 +348,10 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .chip-slot.is-spent{color:var(--mut);background:transparent;border:1px solid var(--line);text-decoration:line-through}
 .chip-pill.is-compact{height:18px;padding:0 6px}
 .fpl-dock .dock-in{max-width:1120px;width:100%}
-.fpl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-bottom:8px}
+.fpl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px 0 8px}
 .fpl-head [hidden]{display:none !important}
-.fpl-head .fpl-dock-id{flex:0 1 auto;min-width:0;padding-bottom:0}
 .fpl-head .page-tabs{flex:1 1 240px;min-width:0;padding-bottom:0}
-.fpl-dock-id{padding-bottom:8px}
+.fpl-head .fpl-actions{margin-left:auto;align-self:center}
 .fpl-scroll{overflow-x:auto;margin:0;-webkit-overflow-scrolling:touch}
 .fpl-scroll table{width:100%;border-collapse:collapse}
 .fpl-scroll th,.fpl-scroll td{padding:10px 12px;text-align:left;white-space:nowrap;vertical-align:middle}

@@ -47,6 +47,8 @@ export interface StandingRow {
   gap_to_first: number
   cushion_over_second: number
   is_my_team: boolean
+  /** False when this row was loaded for a manager who is not in the mini-league. */
+  in_league?: boolean
   captain_name: string | null
   active_chip: string | null
   chips_used: string[]
@@ -112,6 +114,22 @@ export interface RivalComparison {
   fixture_swing: FixtureSwing
 }
 
+/** Signed-in manager, including one scouting a mini-league they have not joined. */
+export interface MyTeamSummary {
+  entry_id: number
+  team_name: string
+  manager_name: string
+  in_league: boolean
+  rank: number | null
+  total_points: number
+  gw_points: number
+  gap_to_first: number
+  captain_name: string | null
+  active_chip: string | null
+  chips_used: string[]
+  chips_remaining: string[]
+}
+
 export type FplAccessTier = 'authenticated' | 'anonymous'
 
 /** `GET /api/fpl/leagues/:leagueId/scout`. */
@@ -127,6 +145,7 @@ export interface ScoutReport {
   }
   standings: StandingRow[]
   effective_ownership: ScoutPlayer[]
+  my_team?: MyTeamSummary | null
   rival_comparison: RivalComparison | null
   transfer_and_chip_plan: { recommendations: string[] } | null
 }

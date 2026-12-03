@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { fplApi, type FplApi, type FplDiscoveredLeague, type FplProfileResponse, type ScoutReport, type StandingRow } from '../api/fpl'
 import type { Me } from '../api/types'
@@ -41,6 +41,7 @@ export function FplPage({
   const [guestTeamId, setGuestTeamId] = useState<number | null>(null)
   const [previewLeagues, setPreviewLeagues] = useState<FplDiscoveredLeague[]>([])
   const scoutSeq = useRef(0)
+  const closePanel = useCallback(() => setPanel(null), [])
   const signedIn = me != null
   const activeLeague = signedIn ? leagueId : guestLeague
   const profileTeamId = profile?.profile?.fpl_team_id ?? null
@@ -204,7 +205,7 @@ export function FplPage({
     <Shell me={me} onSignOut={onSignOut} picks={picks}>
       {profileError ? <div className="msg" role="alert">{profileError}</div> : null}
       {reportError ? <div className="msg" role="alert">{reportError}</div> : null}
-      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} /> : null}
+      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} onClose={closePanel} /> : null}
       {panel === 'settings' ? (
         <SettingsForm
           key={`${profileTeamId ?? 'guest'}-${guestTeamId ?? 'none'}`}
@@ -212,6 +213,7 @@ export function FplPage({
           guest={!signedIn}
           guestTeamId={guestTeamId}
           onSave={saveSettings}
+          onClose={closePanel}
         />
       ) : null}
       {!signedIn ? <GuestSignIn /> : null}
@@ -235,8 +237,6 @@ export function FplPage({
       {activeLeague != null && reportLoading && !report ? <Loading label="Loading the mini-league" /> : null}
       {showBar ? (
         <FplLeagueHeader
-          name={report?.league.name}
-          managerCount={report?.league.manager_count}
           refreshing={Boolean(report) && reportLoading}
           tab={report ? tab : null}
           actions={actions}
@@ -249,6 +249,7 @@ export function FplPage({
           report={report}
           tab={tab}
           guest={!signedIn}
+          teamLinked={linked}
           onScoutRival={chooseRival}
         />
       ) : null}
@@ -411,10 +412,49 @@ function GuestSignIn() {
   )
 }
 
-function AddLeagueForm({ guest, onAdd }: { guest: boolean; onAdd: (id: number) => Promise<void> }) {
+function FplDialog({
+  labelId,
+  onClose,
+  children,
+}: {
+  labelId: string
+  onClose: () => void
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previous
+    }
+  }, [onClose])
+
   return (
-    <div className="fpl-sheet">
+    <div className="fpl-dialog-back" onClick={onClose}>
+      <div
+        className="fpl-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelId}
+        onClick={event => event.stopPropagation()}
+      >
+        <button type="button" className="fpl-dialog-x" aria-label="Close" onClick={onClose}>×</button>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function AddLeagueForm({ guest, onAdd, onClose }: { guest: boolean; onAdd: (id: number) => Promise<void>; onClose: () => void }) {
+  return (
+    <FplDialog labelId="add-league-title" onClose={onClose}>
       <IdForm
+        titleId="add-league-title"
         title={guest ? 'Preview another mini-league' : 'Add a mini-league'}
         lede={guest ? 'Sign in to pin this league to your account.' : 'The id is pinned to your FPL profile.'}
         fieldLabel="Mini-league ID"
@@ -422,7 +462,7 @@ function AddLeagueForm({ guest, onAdd }: { guest: boolean; onAdd: (id: number) =
         submitLabel="Add mini-league"
         onSubmit={onAdd}
       />
-    </div>
+    </FplDialog>
   )
 }
 
@@ -431,11 +471,13 @@ function SettingsForm({
   guest,
   guestTeamId,
   onSave,
+  onClose,
 }: {
   profile: FplProfileResponse | null
   guest: boolean
   guestTeamId: number | null
   onSave: (teamId: number | null, pins: number[]) => Promise<void>
+  onClose: () => void
 }) {
   const starting = profile?.profile?.fpl_team_id ?? guestTeamId
   const [team, setTeam] = useState(starting ? String(starting) : '')
@@ -472,9 +514,9 @@ function SettingsForm({
   }
 
   return (
-    <div className="fpl-sheet">
+    <FplDialog labelId="fpl-settings-title" onClose={onClose}>
       <form className="card fpl-onboard" onSubmit={submit}>
-        <h2>Team ID / Settings</h2>
+        <h2 id="fpl-settings-title">Team ID / Settings</h2>
         <label htmlFor="settings-team">FPL Team ID</label>
         <input id="settings-team" inputMode="numeric" autoComplete="off" value={team} onChange={event => setTeam(event.target.value)} />
         {guest ? null : (
@@ -495,12 +537,13 @@ function SettingsForm({
         {error ? <div className="msg" role="alert">{error}</div> : null}
         <button className="btn" type="submit" disabled={busy}>Save settings</button>
       </form>
-    </div>
+    </FplDialog>
   )
 }
 
 function IdForm({
   title,
+  titleId,
   lede,
   fieldLabel,
   fieldId,
@@ -508,6 +551,7 @@ function IdForm({
   onSubmit,
 }: {
   title: ReactNode
+  titleId?: string
   lede: string
   fieldLabel: string
   fieldId: string
@@ -539,7 +583,7 @@ function IdForm({
   return (
     <form className="card fpl-onboard" onSubmit={submit}>
       <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
-      <h1>{title}</h1>
+      <h1 id={titleId}>{title}</h1>
       <p className="hint">{lede}</p>
       <label htmlFor={fieldId}>{fieldLabel}</label>
       <input id={fieldId} inputMode="numeric" autoComplete="off" value={value} onChange={event => setValue(event.target.value)} />

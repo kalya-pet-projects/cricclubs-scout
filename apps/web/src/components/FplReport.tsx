@@ -38,16 +38,12 @@ const CHIP_SPLIT = /(\bwildcard\b|\bfreehit\b|\bbboost\b|\b3xc\b|\bWildcard\b|\b
 const CHIP_WORD = /^(?:wildcard|freehit|bboost|3xc|Wildcard|Free Hit|Triple Captain|Bench Boost)$/
 
 export function FplLeagueHeader({
-  name,
-  managerCount,
   refreshing,
   tab,
   actions,
   guest = false,
   onTab,
 }: {
-  name?: string
-  managerCount?: number
   refreshing: boolean
   tab: FplTab | null
   actions?: ReactNode
@@ -58,14 +54,7 @@ export function FplLeagueHeader({
     <div className="dock fpl-dock">
       <div className="dock-in">
         <div className="fpl-head">
-          <div className="dock-id fpl-dock-id" hidden={!name}>
-            <div className="dock-name" title={name}>{name}</div>
-            <div className="dock-sub">
-              {managerCount} managers
-              {refreshing ? ' · Updating' : ''}
-            </div>
-          </div>
-          <div className="page-tabs" role="tablist" aria-label="Mini-league sections" hidden={tab == null}>
+          <div className="page-tabs" role="tablist" aria-label="Mini-league sections" aria-busy={refreshing} hidden={tab == null}>
             {tab ? TABS.map(item => {
               const locked = Boolean(guest) && item.id !== 'overview'
               const className = [tab === item.id ? 'on' : '', locked ? 'locked' : ''].filter(Boolean).join(' ')
@@ -90,6 +79,7 @@ export function FplLeagueHeader({
               )
             }) : null}
           </div>
+          {refreshing ? <span className="sr">Updating</span> : null}
           {actions}
         </div>
       </div>
@@ -107,24 +97,39 @@ export function FplReport({
   report,
   tab,
   guest = false,
+  teamLinked = false,
   onScoutRival,
 }: {
   report: ScoutReport
   tab: FplTab
   guest?: boolean
+  teamLinked?: boolean
   onScoutRival: (entryId: number) => void
 }) {
   const mine = report.standings.find(row => row.is_my_team)
   const locked = guest && tab !== 'overview'
+  const activeChip = mine?.active_chip ?? report.my_team?.active_chip ?? null
+  const chips = chipNames(report)
   return (
     <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
         {locked ? <SignInToUnlock title={LOCKED_TITLES[tab]} /> : null}
         {!locked && tab === 'overview' ? <Overview report={report} onScoutRival={onScoutRival} /> : null}
-        {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={mine?.active_chip ?? null} /> : null}
-        {!locked && tab === 'rival' ? <RivalScout report={report} /> : null}
-        {!locked && tab === 'plan' ? <ChipPlan report={report} mine={mine} /> : null}
+        {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={activeChip} /> : null}
+        {!locked && tab === 'rival' ? <RivalScout report={report} teamLinked={teamLinked} /> : null}
+        {!locked && tab === 'plan' ? <ChipPlan report={report} chips={chips} /> : null}
     </main>
   )
+}
+
+function chipNames(report: ScoutReport): readonly string[] | null {
+  const mine = report.standings.find(row => row.is_my_team)
+  if (mine) return mine.chips_remaining
+  if (report.my_team) return report.my_team.chips_remaining
+  return null
+}
+
+function teamKnown(report: ScoutReport, teamLinked: boolean): boolean {
+  return teamLinked || report.league.my_team_id != null || report.my_team != null || report.standings.some(row => row.is_my_team)
 }
 
 function SignInToUnlock({ title }: { title: string }) {
@@ -138,7 +143,12 @@ function SignInToUnlock({ title }: { title: string }) {
 
 function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival: (entryId: number) => void }) {
   const mine = report.standings.find(row => row.is_my_team)
-  const gap = gapSummary(mine)
+  const outside = !mine && report.my_team != null && report.my_team.in_league === false
+  const gap = mine
+    ? gapSummary(mine)
+    : report.my_team
+      ? { label: 'Gap to #1', value: String(report.my_team.gap_to_first) }
+      : gapSummary(undefined)
   const gw = `${report.league.current_gw ?? '—'} / ${report.league.next_gw ?? '—'}`
   return (
     <>
@@ -150,7 +160,7 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
           </article>
           <article className="tile">
             <div className="v">{mine ? `#${mine.rank}` : '—'}</div>
-            <div className="k">My rank</div>
+            <div className="k">{outside ? 'Not in league' : 'My rank'}</div>
           </article>
           <article className="tile">
             <div className="v">{gap.value}</div>
@@ -159,7 +169,7 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
         </div>
         <article className="tile chips-remaining">
           <div className="k">Chips remaining</div>
-          <ChipSlots names={mine ? mine.chips_remaining : null} />
+          <ChipSlots names={chipNames(report)} />
         </article>
       </div>
       <section className="card">
@@ -306,13 +316,12 @@ function OwnershipRow({ player, activeChip }: { player: ScoutPlayer; activeChip:
   )
 }
 
-function RivalScout({ report }: { report: ScoutReport }) {
+function RivalScout({ report, teamLinked }: { report: ScoutReport; teamLinked: boolean }) {
   const comparison = report.rival_comparison
-  const mine = report.standings.find(row => row.is_my_team)
   if (!comparison) {
     return (
       <section className="card">
-        <p>{mine ? 'No rival to compare in this mini-league.' : 'Add your FPL team id to compare a rival in this mini-league.'}</p>
+        <p>{teamKnown(report, teamLinked) ? 'No rival to compare in this mini-league.' : 'Add your FPL team id to compare a rival in this mini-league.'}</p>
       </section>
     )
   }
@@ -326,7 +335,7 @@ function RivalScout({ report }: { report: ScoutReport }) {
         <div>
           <div className="k">My Team</div>
           <div className="fpl-side">{comparison.my_team.team_name}</div>
-          <div className="hsub">{comparison.my_team.manager_name} · #{comparison.my_team.rank}</div>
+          <div className="hsub">{comparison.my_team.manager_name} · {comparison.my_team.in_league === false ? 'Not in league' : `#${comparison.my_team.rank}`}</div>
         </div>
         <div className="fpl-gap">{pointsGapText(comparison.points_gap)}</div>
         <div>
@@ -384,7 +393,7 @@ function RivalScout({ report }: { report: ScoutReport }) {
   )
 }
 
-function ChipPlan({ report, mine }: { report: ScoutReport; mine: StandingRow | undefined }) {
+function ChipPlan({ report, chips }: { report: ScoutReport; chips: readonly string[] | null }) {
   const lines = report.transfer_and_chip_plan?.recommendations ?? []
   return (
     <section className="card">
@@ -392,10 +401,10 @@ function ChipPlan({ report, mine }: { report: ScoutReport; mine: StandingRow | u
         <span className="ic" aria-hidden="true">⚡</span>
         <h2>Transfer & chip plan</h2>
       </div>
-      {mine ? (
+      {chips != null ? (
         <div className="fpl-plan-chips">
           <span className="k">Chips remaining</span>
-          {mine.chips_remaining.length > 0 ? <ChipPills names={mine.chips_remaining} /> : <span className="hint">None left</span>}
+          {chips.length > 0 ? <ChipPills names={chips} /> : <span className="hint">None left</span>}
         </div>
       ) : null}
       <ul className="notes">
