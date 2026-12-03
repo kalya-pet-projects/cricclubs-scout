@@ -92,9 +92,9 @@ test('etag key includes the envelope revision, periods, and the resolved view', 
   assert.notEqual(periodsFingerprint(periods), periodsFingerprint([...periods].reverse()));
   assert.match(periodsFingerprint(periods), /^[0-9a-f]{32}$/);
   const anonymousKey = dossierCacheKey(4, 'dabangg', 'last5', 'anonymous', periods);
-  assert.equal(selfKey, `r7:v4:dabangg:last5:self:${periodsFingerprint(periods)}`);
-  assert.equal(opponentKey, `r7:v4:dabangg:last5:opponent:${periodsFingerprint(periods)}`);
-  assert.equal(anonymousKey, `r7:v4:dabangg:last5:anonymous:${periodsFingerprint(periods)}`);
+  assert.equal(selfKey, `r8:v4:dabangg:last5:self:${periodsFingerprint(periods)}`);
+  assert.equal(opponentKey, `r8:v4:dabangg:last5:opponent:${periodsFingerprint(periods)}`);
+  assert.equal(anonymousKey, `r8:v4:dabangg:last5:anonymous:${periodsFingerprint(periods)}`);
   assert.notEqual(anonymousKey, opponentKey);
   assert.notEqual(selfKey, opponentKey);
   assert.notEqual(selfKey, added);
@@ -108,7 +108,7 @@ test('etag key includes the envelope revision, periods, and the resolved view', 
   const spaced = dossierCacheKey(4, 'chhavas', 'DDCL Fall 2026', 'self', periods);
   assert.equal(spaced.includes(' '), false);
   assert.equal(spaced.includes('"'), false);
-  assert.equal(spaced, `r7:v4:chhavas:${encodeURIComponent('DDCL Fall 2026')}:self:${periodsFingerprint(periods)}`);
+  assert.equal(spaced, `r8:v4:chhavas:${encodeURIComponent('DDCL Fall 2026')}:self:${periodsFingerprint(periods)}`);
   assert.match(quotedEtag(spaced), /^"[!#-\x7E]+"$/);
   assert.equal(quotedEtag('a b"c'), '"a%20b%22c"');
   const fancy = "St. Mary\u2019s 2026";

@@ -16,9 +16,10 @@ export const DOSSIER_VARY = 'Authorization';
  * `r6` adds `scanned_at` from `team_scouting_snapshots.generated_at`.
  * Re-imported snapshots in this revision also correct `results[].scorecard_url`.
  * `r7` adds the public `anonymous` view. That body drops scouting-only sections
- * and `grounds`, and keeps official rankings points on `player_stats.total`.
+ * and keeps official rankings points on `player_stats.total`.
+ * `r8` drops `grounds` from the anonymous dossier so a cached r7 body cannot be reused.
  */
-export const DOSSIER_ENVELOPE_REVISION = 'r7';
+export const DOSSIER_ENVELOPE_REVISION = 'r8';
 
 /** FNV-1a 128-bit parameters (RFC 9923). The digest is hex, so the ETag stays comma-free. */
 const FNV_OFFSET_128 = 0x6c62272e07bb014262b821756295c58dn;
