@@ -11,6 +11,7 @@ import {
   discoveredLeagues,
   effectiveOwnership,
   fixtureSwing,
+  SCOUT_COHORT,
   transferAndChipPlan,
   type PlayerMeta,
   type Squad,
@@ -1002,7 +1003,7 @@ test('authenticated scout loads myTeamId 6981430 when it is outside league 12', 
       manager_name: string;
       in_league: boolean;
       rank: number | null;
-      gap_to_first: number;
+      gap_to_first: number | null;
       chips_remaining: string[];
       chips_used: string[];
       captain_name: string | null;
@@ -1031,7 +1032,7 @@ test('authenticated scout loads myTeamId 6981430 when it is outside league 12', 
   assert.equal(body.my_team.manager_name, 'Kunal Ugale');
   assert.equal(body.my_team.in_league, false);
   assert.equal(body.my_team.rank, null);
-  assert.equal(body.my_team.gap_to_first, 200);
+  assert.equal(body.my_team.gap_to_first, null);
   assert.equal(body.my_team.captain_name, 'Salah');
   assert.deepEqual(body.my_team.chips_used, ['bboost']);
   assert.deepEqual(body.my_team.chips_remaining, ['wildcard', 'wildcard', 'freehit', '3xc']);
@@ -1067,8 +1068,11 @@ test('authenticated scout loads myTeamId 6981430 when it is outside league 12', 
   assert.equal(body.rival_comparison.fixture_swing.my_avg_fdr, 2);
   assert.equal(body.rival_comparison.fixture_swing.rival_avg_fdr, 4.5);
   assert.equal(body.rival_comparison.fixture_swing.advantage, 'mine');
-  assert.equal(body.transfer_and_chip_plan.recommendations[0], 'The gap to first is 200. Copying the template will not close it.');
-  assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Wildcard')));
+  assert.equal(
+    body.transfer_and_chip_plan.recommendations[0],
+    'Your team is not in this mini-league, so the plan cannot use a rank or a gap.',
+  );
+  assert.equal(body.transfer_and_chip_plan.recommendations.some((line) => /gap to first/i.test(line)), false);
   assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Triple Captain')));
   assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('wildcard, freehit, 3xc')));
 
@@ -1077,6 +1081,7 @@ test('authenticated scout loads myTeamId 6981430 when it is outside league 12', 
   const explicitBody = await explicit.json() as { rival_comparison: { rival_team: { entry_id: number } } };
   assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 502);
 });
+
 
 function standingResult(entry: number, name: string, manager: string, rank: number, total: number, eventTotal = 10) {
   return {
@@ -1281,8 +1286,9 @@ test('scout compares a rival who is outside standings page 1', async () => {
   assert.equal(guestBody.standings.some((row) => row.entry_id === 80), false);
   const guestCalls = fpl.calls.slice(beforeGuest);
   assert.equal(guestCalls.includes('/api/leagues-classic/7/standings/?page_standings=2'), false);
-  assert.equal(guestCalls.includes('/api/entry/80/event/15/picks/'), false);
   assert.equal(guestCalls.includes('/api/entry/80/'), true);
+  assert.equal(guestCalls.filter((path) => path === '/api/entry/80/event/15/picks/').length, 1);
+  assert.equal(guestCalls.includes('/api/entry/80/history/'), true);
 });
 
 test('standings page returns one FPL page in the scout row shape', async () => {
@@ -1381,4 +1387,256 @@ test('standings page returns one FPL page in the scout row shape', async () => {
   const down = await app.request('/api/fpl/leagues/7/standings?page=1');
   assert.equal(down.status, 502);
   assert.deepEqual(await down.json(), { error: 'fpl_unavailable' });
+});
+
+const WIDE_PAGE_COUNT = 6;
+const WIDE_PAGE_SIZE = 50;
+
+type WideEntry = {
+  id: number;
+  name: string;
+  player_first_name: string;
+  player_last_name: string;
+  summary_overall_points: number;
+  summary_event_points: number;
+  summary_overall_rank: number;
+  current_event: number;
+  leagues: { classic: ScriptedLeague[]; h2h: ScriptedLeague[] };
+};
+
+type WideComparison = {
+  points_gap: number;
+  my_team: { entry_id: number; in_league?: boolean; rank: number; gap_to_first: number | null };
+  rival_team: { entry_id: number; rank: number };
+  shared_players: Array<{ name: string }>;
+  my_differentials: Array<{ name: string }>;
+  rival_differentials: Array<{ name: string }>;
+  captain_shield_vs_sword: {
+    shield_pick: { name: string } | null;
+    sword_pick: { name: string } | null;
+    reasoning: string;
+  };
+  fixture_swing: {
+    gameweeks: number[];
+    my_avg_fdr: number | null;
+    rival_avg_fdr: number | null;
+    advantage: string;
+  };
+};
+
+type WideReport = {
+  league: { manager_count: number; league_size: number | null; my_team_id: number };
+  standings: Array<{ entry_id: number; is_my_team: boolean; rank: number; in_league?: boolean; gap_to_first: number | null }>;
+  my_team: {
+    entry_id: number;
+    in_league: boolean;
+    rank: number | null;
+    gap_to_first: number | null;
+    captain_name: string | null;
+  };
+  rival_comparison: WideComparison | null;
+  transfer_and_chip_plan: { recommendations: string[] };
+};
+
+function wideEntry(partial: { id: number; points: number; league?: ScriptedLeague }): WideEntry {
+  return {
+    id: partial.id,
+    name: partial.id === 6981430 ? 'Kalya19' : 'Deep XI',
+    player_first_name: 'Kunal',
+    player_last_name: 'Ugale',
+    summary_overall_points: partial.points,
+    summary_event_points: 55,
+    summary_overall_rank: partial.league?.entry_rank ?? 250000,
+    current_event: 15,
+    leagues: {
+      classic: partial.league ? [partial.league] : [],
+      h2h: [],
+    },
+  };
+}
+
+function wideLeagueRoutes(leagueId: number, leagueName: string, entry: WideEntry, rivalRank: number): Record<string, unknown> {
+  const rivalId = 1000 + rivalRank;
+  const routes: Record<string, unknown> = {
+    '/api/bootstrap-static/': {
+      teams: [
+        { id: 1, short_name: 'ARS' },
+        { id: 2, short_name: 'MCI' },
+      ],
+      elements: [
+        { id: 101, web_name: 'Salah', team: 1, element_type: 3, form: '8.5', now_cost: 145 },
+        { id: 102, web_name: 'Haaland', team: 2, element_type: 4, form: '7.5', now_cost: 150 },
+        { id: 103, web_name: 'Palmer', team: 1, element_type: 3, form: '9.1', now_cost: 108 },
+      ],
+      events: [
+        { id: 15, is_current: true, is_next: false, finished: false },
+        { id: 16, is_current: false, is_next: true, finished: false },
+        { id: 17, is_current: false, is_next: false, finished: false },
+        { id: 18, is_current: false, is_next: false, finished: false },
+      ],
+    },
+    '/api/fixtures/': [
+      { event: 16, team_h: 1, team_a: 2, team_h_difficulty: 2, team_a_difficulty: 5 },
+      { event: 17, team_h: 2, team_a: 1, team_h_difficulty: 4, team_a_difficulty: 2 },
+      { event: 18, team_h: 1, team_a: 9, team_h_difficulty: 2, team_a_difficulty: 2 },
+    ],
+    [`/api/entry/${entry.id}/`]: entry,
+    [`/api/entry/${entry.id}/event/15/picks/`]: {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 2, is_captain: true, position: 1 },
+        { element: 103, multiplier: 1, is_captain: false, position: 2 },
+      ],
+    },
+    [`/api/entry/${entry.id}/history/`]: { chips: [{ name: 'bboost', event: 4 }] },
+    [`/api/entry/${rivalId}/event/15/picks/`]: {
+      active_chip: null,
+      picks: [
+        { element: 101, multiplier: 1, is_captain: false, position: 1 },
+        { element: 102, multiplier: 2, is_captain: true, position: 2 },
+      ],
+    },
+    [`/api/entry/${rivalId}/history/`]: { chips: [] },
+  };
+  for (let page = 1; page <= WIDE_PAGE_COUNT; page += 1) {
+    const results = [];
+    for (let offset = 0; offset < WIDE_PAGE_SIZE; offset += 1) {
+      const rank = (page - 1) * WIDE_PAGE_SIZE + offset + 1;
+      results.push({
+        entry: 1000 + rank,
+        entry_name: `Team ${rank}`,
+        player_name: `Manager ${rank}`,
+        rank,
+        last_rank: rank,
+        event_total: 40,
+        total: rank === 1 ? 2000 : 1800,
+      });
+    }
+    routes[`/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`] = {
+      league: { id: leagueId, name: leagueName },
+      standings: { has_next: page < WIDE_PAGE_COUNT, results },
+    };
+  }
+  return routes;
+}
+
+async function scoutWideLeague(leagueId: number, leagueName: string, entry: WideEntry, rivalRank: number) {
+  const fpl = new ScriptedFpl(wideLeagueRoutes(leagueId, leagueName, entry, rivalRank));
+  const { app, store, token } = createFixture({ fpl });
+  token('kunal', claims({ sub: 'user-1' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: entry.id,
+    team_name: entry.name,
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [leagueId],
+  });
+  const rivalId = 1000 + rivalRank;
+  const res = await app.request(`/api/fpl/leagues/${leagueId}/scout?rivalTeamId=${rivalId}`, { headers: auth('kunal') });
+  assert.equal(res.status, 200);
+  const body = await res.json() as WideReport;
+  return { body, calls: fpl.calls, rivalId };
+}
+
+function assertWideBudget(calls: readonly string[], leagueId: number, myTeamId: number, rivalId: number) {
+  assert.equal(SCOUT_COHORT, 15);
+  assert.equal(calls.length, 38);
+  assert.ok(calls.length <= 50, `expected at most 50 subrequests, received ${calls.length}`);
+  assert.ok(calls.includes(`/api/leagues-classic/${leagueId}/standings/?page_standings=1`));
+  for (let page = 2; page <= WIDE_PAGE_COUNT; page += 1) {
+    assert.equal(calls.includes(`/api/leagues-classic/${leagueId}/standings/?page_standings=${page}`), false);
+  }
+  assert.ok(calls.includes(`/api/entry/${myTeamId}/event/15/picks/`));
+  assert.ok(calls.includes(`/api/entry/${myTeamId}/history/`));
+  assert.equal(calls.filter((path) => path === `/api/entry/${rivalId}/event/15/picks/`).length, 1);
+  assert.ok(calls.includes(`/api/entry/${1000 + SCOUT_COHORT}/event/15/picks/`));
+  assert.equal(calls.includes(`/api/entry/${1000 + SCOUT_COHORT + 2}/event/15/picks/`), false);
+}
+
+function assertOneToOne(comparison: WideComparison, rivalId: number, pointsGap: number) {
+  assert.ok(comparison);
+  assert.equal(comparison.rival_team.entry_id, rivalId);
+  assert.equal(comparison.rival_team.rank, SCOUT_COHORT + 1);
+  assert.equal(comparison.points_gap, pointsGap);
+  assert.deepEqual(comparison.shared_players.map((player) => player.name), ['Salah']);
+  assert.deepEqual(comparison.my_differentials.map((player) => player.name), ['Palmer']);
+  assert.deepEqual(comparison.rival_differentials.map((player) => player.name), ['Haaland']);
+  assert.equal(comparison.captain_shield_vs_sword.shield_pick?.name, 'Salah');
+  assert.equal(comparison.captain_shield_vs_sword.sword_pick?.name, 'Palmer');
+  assert.match(comparison.captain_shield_vs_sword.reasoning, new RegExp(`You trail by ${-pointsGap}`));
+  assert.deepEqual(comparison.fixture_swing.gameweeks, [16, 17, 18]);
+  assert.equal(comparison.fixture_swing.my_avg_fdr, 2);
+  assert.equal(comparison.fixture_swing.rival_avg_fdr, 4.5);
+  assert.equal(comparison.fixture_swing.advantage, 'mine');
+}
+
+test('large non-member scout stays under the workers subrequest cap and still compares a rival outside the cohort', async () => {
+  const rivalRank = SCOUT_COHORT + 1;
+  assert.ok(rivalRank > SCOUT_COHORT);
+  const entry = wideEntry({ id: 6981430, points: 1400 });
+  const { body, calls, rivalId } = await scoutWideLeague(12, 'Ipswich Town', entry, rivalRank);
+
+  assertWideBudget(calls, 12, 6981430, rivalId);
+  assert.equal(body.league.my_team_id, 6981430);
+  assert.equal(body.league.manager_count, WIDE_PAGE_SIZE);
+  assert.equal(body.league.league_size, null);
+  assert.equal(body.standings.some((row) => row.is_my_team), false);
+  assert.equal(body.my_team.in_league, false);
+  assert.equal(body.my_team.rank, null);
+  assert.equal(body.my_team.gap_to_first, null);
+  assert.equal(body.my_team.captain_name, 'Salah');
+  assert.ok(body.rival_comparison);
+  assert.equal(body.rival_comparison.my_team.entry_id, 6981430);
+  assert.equal(body.rival_comparison.my_team.in_league, false);
+  assert.equal(body.rival_comparison.my_team.rank, 0);
+  assert.equal(body.rival_comparison.my_team.gap_to_first, null);
+  assertOneToOne(body.rival_comparison, rivalId, 1400 - 1800);
+  assert.equal(
+    body.transfer_and_chip_plan.recommendations[0],
+    'Your team is not in this mini-league, so the plan cannot use a rank or a gap.',
+  );
+});
+
+test('a member outside page 1 keeps rank, gap, and a full rival comparison', async () => {
+  const rivalRank = SCOUT_COHORT + 1;
+  const cases = [
+    { id: 16, name: 'League 16', rank: 314, rankCount: 12450, leagueType: 'x' },
+    { id: 314, name: 'Overall', rank: 500000, rankCount: 11000000, leagueType: 's' },
+  ];
+  for (const league of cases) {
+    const entry = wideEntry({
+      id: 9001,
+      points: 800,
+      league: {
+        id: league.id,
+        name: league.name,
+        league_type: league.leagueType,
+        entry_rank: league.rank,
+        entry_last_rank: league.rank + 20,
+        rank_count: league.rankCount,
+        start_event: 1,
+      },
+    });
+    const { body, calls, rivalId } = await scoutWideLeague(league.id, league.name, entry, rivalRank);
+    assertWideBudget(calls, league.id, 9001, rivalId);
+    assert.equal(body.league.manager_count, WIDE_PAGE_SIZE);
+    assert.equal(body.league.league_size, league.rankCount);
+    assert.equal(body.my_team.in_league, true);
+    assert.equal(body.my_team.rank, league.rank);
+    assert.equal(body.my_team.gap_to_first, 1200);
+    assert.equal(body.my_team.captain_name, 'Salah');
+    const mine = body.standings.find((row) => row.is_my_team);
+    assert.equal(mine?.rank, league.rank);
+    assert.equal(mine?.in_league, true);
+    assert.equal(mine?.gap_to_first, 1200);
+    assert.ok(body.rival_comparison);
+    assert.equal(body.rival_comparison.my_team.in_league, true);
+    assert.equal(body.rival_comparison.my_team.rank, league.rank);
+    assert.equal(body.rival_comparison.my_team.gap_to_first, 1200);
+    assertOneToOne(body.rival_comparison, rivalId, 800 - 1800);
+    assert.equal(
+      body.transfer_and_chip_plan.recommendations.some((line) => /not in this mini-league/i.test(line)),
+      false,
+    );
+    assert.equal(body.transfer_and_chip_plan.recommendations[0], 'The gap to first is 1200. Copying the template will not close it.');
+  }
 });

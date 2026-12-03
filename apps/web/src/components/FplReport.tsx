@@ -180,11 +180,13 @@ function SignInToUnlock({ title }: { title: string }) {
 function Overview({ report }: { report: ScoutReport }) {
   const mine = report.standings.find(row => row.is_my_team)
   const outside = !mine && report.my_team != null && report.my_team.in_league === false
-  const gap = mine
-    ? gapSummary(mine)
-    : report.my_team
-      ? { label: 'Gap to #1', value: formatPoints(report.my_team.gap_to_first) }
-      : gapSummary(undefined)
+  const gap = outside
+    ? null
+    : mine
+      ? gapSummary(mine)
+      : report.my_team
+        ? { label: 'Gap to #1', value: formatPoints(report.my_team.gap_to_first) }
+        : gapSummary(undefined)
   const gw = report.league.current_gw == null ? '—' : `GW ${report.league.current_gw}`
   const rank = mine
     ? formatRank(mine.rank, report.league.league_size)
@@ -193,7 +195,7 @@ function Overview({ report }: { report: ScoutReport }) {
       : formatRank(report.my_team?.rank ?? null, report.league.league_size)
   return (
     <section className="card fpl-summary" aria-label="Mini-league summary">
-      <div className="fpl-metrics">
+      <div className={outside ? 'fpl-metrics is-pair' : 'fpl-metrics'}>
         <div className="fpl-metric">
           <div className="v">{gw}</div>
           <div className="k">Current GW</div>
@@ -202,10 +204,12 @@ function Overview({ report }: { report: ScoutReport }) {
           <div className="v">{rank}</div>
           <div className="k">{outside ? 'Not in league' : 'My Rank'}</div>
         </div>
-        <div className="fpl-metric">
-          <div className="v">{gap.value}</div>
-          <div className="k">{gap.label}</div>
-        </div>
+        {gap ? (
+          <div className="fpl-metric">
+            <div className="v">{gap.value}</div>
+            <div className="k">{gap.label}</div>
+          </div>
+        ) : null}
       </div>
       <div className="chips-remaining">
         <div className="k">Chips Remaining</div>

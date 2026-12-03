@@ -426,6 +426,7 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-mark{padding:0 4px;border-radius:4px;background:#7ce81a22;color:#7ce81a}
 @media (min-width:720px){
   .fpl-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+  .fpl-metrics.is-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fpl-metric{padding:0 12px;border-top:0;border-left:1px solid var(--line)}
   .fpl-metric:first-child{padding-left:0;border-left:0}
   .fpl-metric .v{font-size:clamp(16px,2.2vw,34px)}
