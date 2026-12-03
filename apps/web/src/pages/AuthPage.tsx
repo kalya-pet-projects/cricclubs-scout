@@ -32,7 +32,7 @@ export function AuthPage() {
         <section className="welcome">
           <div className="wball" aria-hidden="true" />
           <h1>Know your<br /><span>opponent.</span></h1>
-          <p className="lead">Form, player stats, results, and grounds are open to everyone. Sign in to unlock players to watch and how to beat them.</p>
+          <p className="lead">Form, player stats, and results are open to everyone. Sign in to unlock players to watch, grounds, and how to beat them.</p>
         </section>
         <section className="card">
           <div className="ch"><span className="ic" aria-hidden="true">🔐</span><h2>Sign in</h2></div>

@@ -127,7 +127,9 @@ test('a team-scoped player gets opponent for the granted team and anonymous for 
     assert.equal(hasKey(body, 'how_to_beat_them'), false);
     assert.equal(hasKey(body, 'our_strength'), false);
     assert.equal(Object.hasOwn(body, 'players'), false);
+    assert.equal(hasKey(body, 'grounds'), false);
   }
+  assert.ok(allowedBody.grounds);
 
   const list = await app.request('/api/leagues/srca/teams', { headers: auth('team') });
   assert.equal(list.status, 200);
@@ -156,6 +158,7 @@ test('a granted player can browse every league, with anonymous view outside the 
   assert.equal(hasKey(body, 'our_weakness'), false);
   assert.equal(hasKey(body, 'prepare_next_match'), false);
   assert.equal(Object.hasOwn(body, 'players'), false);
+  assert.equal(hasKey(body, 'grounds'), false);
   assert.equal(res.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
   assert.match(res.headers.get('vary') ?? '', /Authorization/);
 
@@ -450,15 +453,17 @@ test('anonymous and ungranted readers get a sanitized public dossier for every l
     assert.equal(res.status, 200, path);
     const body = await bodyOf(res);
     assert.equal(body.view, 'anonymous');
-    assert.equal(Object.hasOwn(body, 'players'), false);
-    assert.equal(hasKey(body, 'how_to_beat_them'), false);
+  assert.equal(Object.hasOwn(body, 'players'), false);
+  assert.equal(hasKey(body, 'grounds'), false);
+  assert.equal(hasKey(body, 'how_to_beat_them'), false);
     assert.equal(hasKey(body, 'our_strength'), false);
     assert.equal(hasKey(body, 'our_weakness'), false);
     assert.equal(hasKey(body, 'prepare_next_match'), false);
     assert.equal(hasKey(body, 'last5_form'), false);
     assert.ok(body.overview);
     assert.ok(body.results);
-    assert.ok(body.grounds);
+    assert.equal(hasKey(body, 'grounds'), false);
+    assert.equal(JSON.stringify(body).includes('Ground A'), false);
     const stats = body.player_stats as { batting?: unknown; total?: unknown };
     assert.deepEqual(stats.batting, [{ name: 'Secret Batter', runs: 40 }]);
     assert.deepEqual(stats.total, [{
@@ -485,6 +490,7 @@ test('anonymous and ungranted readers get a sanitized public dossier for every l
   const grantedBody = await bodyOf(granted);
   assert.equal(grantedBody.view, 'opponent');
   assert.equal(grantedBody.how_to_beat_them, 'LEAK_BEAT');
+  assert.deepEqual(grantedBody.grounds, ['Ground A']);
   assert.equal(hasKey(grantedBody, 'our_strength'), false);
   assert.equal(granted.headers.get('cache-control'), 'private, max-age=300');
   assert.notEqual(granted.headers.get('etag'), signedOutTag);
