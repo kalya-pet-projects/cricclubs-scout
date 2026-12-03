@@ -5,10 +5,11 @@ export function TrophyMark({ className = 'trophy-mark' }: { className?: string }
       <g transform="translate(64 0) scale(-1 1)">
         <Laurels />
       </g>
-      <path fill="#ffffff" fillRule="evenodd" d={`${CUP} ${STAR}`} />
+      <path fill="none" stroke="#ffffff" strokeWidth="2.35" strokeLinecap="round" d={HANDLE_L} />
+      <path fill="none" stroke="#ffffff" strokeWidth="2.35" strokeLinecap="round" d={HANDLE_R} />
+      <path fill="#ffffff" d={CUP} />
+      <path fill="#07130e" d={STAR} />
       <path fill="#ffffff" d={BASE} />
-      <path fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" d={HANDLE_L} />
-      <path fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" d={HANDLE_R} />
     </svg>
   )
 }
@@ -46,10 +47,15 @@ export function AppFooter() {
 
 function BoltStepper() {
   return (
-    <svg className="bolt-stepper" viewBox="0 0 102 36" aria-hidden="true">
-      <path fill="#2fd27a" d="M6 33L15 33L12 25L19 25L8 16L12 23L4 23Z" />
-      <path fill="#54dc4a" d="M40 33L52 33L48 22L57 22L42 8L48 20L36 20Z" />
-      <path fill="#7ce81a" d="M76 33L90 33L85 18L98 18L74 2L82 16L70 16Z" />
+    <svg className="bolt-stepper" viewBox="0 0 260 20" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="bolt-step-grad" x1="0" y1="10" x2="260" y2="10" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#2fd27a" />
+          <stop offset="0.55" stopColor="#7ce81a" />
+          <stop offset="1" stopColor="#a8ff3e" />
+        </linearGradient>
+      </defs>
+      <path fill="url(#bolt-step-grad)" d={BOLT} />
     </svg>
   )
 }
@@ -57,20 +63,39 @@ function BoltStepper() {
 function Laurels() {
   return (
     <>
-      <Leaf color="#7ce81a" transform="translate(8 16) rotate(-40)" />
-      <Leaf color="#2fd27a" transform="translate(5 26) rotate(-16)" />
-      <Leaf color="#7ce81a" transform="translate(5 36) rotate(14)" />
-      <Leaf color="#2fd27a" transform="translate(9 45) rotate(38)" />
+      <path fill="none" stroke="#52d11a" strokeWidth="1.15" strokeLinecap="round" d={LAUREL_ARC} />
+      <path fill="#7ce81a" transform="translate(19.51 48.91) rotate(-22.27)" d={LEAF_A} />
+      <path fill="#52d11a" transform="translate(16.7 51.47) rotate(-60.27)" d={LEAF_B} />
+      <path fill="#52d11a" transform="translate(15.49 43.68) rotate(-12.14)" d={LEAF_C} />
+      <path fill="#7ce81a" transform="translate(12.28 45.7) rotate(-50.14)" d={LEAF_D} />
+      <path fill="#7ce81a" transform="translate(12.89 38.41) rotate(0.07)" d={LEAF_E} />
+      <path fill="#52d11a" transform="translate(9.32 39.7) rotate(-37.93)" d={LEAF_F} />
+      <path fill="#52d11a" transform="translate(11.64 33.08) rotate(13.69)" d={LEAF_G} />
+      <path fill="#7ce81a" transform="translate(7.86 33.5) rotate(-24.31)" d={LEAF_H} />
+      <path fill="#7ce81a" transform="translate(11.7 27.61) rotate(27.34)" d={LEAF_I} />
+      <path fill="#52d11a" transform="translate(7.93 27.13) rotate(-10.66)" d={LEAF_J} />
+      <path fill="#52d11a" transform="translate(13.09 21.92) rotate(39.62)" d={LEAF_K} />
+      <path fill="#7ce81a" transform="translate(9.51 20.65) rotate(1.62)" d={LEAF_L} />
     </>
   )
 }
 
-function Leaf({ color, transform }: { color: string; transform: string }) {
-  return <path fill={color} transform={transform} d="M0 0C1.6-3.6 9.2-4.8 15-.4 9.4 3.4 2.2 2.8 0 0Z" />
-}
-
-const CUP = 'M23.5 16.5H40.5C43 16.5 44.2 21.2 42.2 27.4C40 34 36.4 37.2 32 37.2C27.6 37.2 24 34 21.8 27.4C19.8 21.2 21 16.5 23.5 16.5Z'
-const STAR = 'M32 20.9L33.32 24.58L37.23 24.7L34.14 27.1L35.23 30.85L32 28.65L28.77 30.85L29.86 27.1L26.77 24.7L30.68 24.58Z'
-const BASE = 'M30.2 36.4H33.8V42.1H30.2ZM25.4 42.1H38.6L40.8 46.3H23.2ZM21.4 46.3H42.6V49.9H21.4Z'
-const HANDLE_L = 'M24.2 19.4C17.8 19.6 16.2 26 19.8 29.6C22 31.6 25 30.4 26 27.6'
-const HANDLE_R = 'M39.8 19.4C46.2 19.6 47.8 26 44.2 29.6C42 31.6 39 30.4 38 27.6'
+const LAUREL_ARC = 'M19.4 52.2Q2.4 35.2 13.6 15.2'
+const LEAF_A = 'M0 0C1.7 -1.67 1.05 -4.18 0 -7.6C-1.05 -5.17 -1.7 -1.52 0 0Z'
+const LEAF_B = 'M0 0C1.53 -1.5 0.95 -3.76 0 -6.84C-0.95 -4.65 -1.53 -1.37 0 0Z'
+const LEAF_C = 'M0 0C1.62 -1.57 1 -3.92 0 -7.12C-1 -4.84 -1.62 -1.42 0 0Z'
+const LEAF_D = 'M0 0C1.46 -1.41 0.9 -3.52 0 -6.41C-0.9 -4.36 -1.46 -1.28 0 0Z'
+const LEAF_E = 'M0 0C1.54 -1.46 0.95 -3.65 0 -6.64C-0.95 -4.52 -1.54 -1.33 0 0Z'
+const LEAF_F = 'M0 0C1.39 -1.31 0.86 -3.29 0 -5.98C-0.86 -4.06 -1.39 -1.2 0 0Z'
+const LEAF_G = 'M0 0C1.46 -1.36 0.91 -3.39 0 -6.16C-0.91 -4.19 -1.46 -1.23 0 0Z'
+const LEAF_H = 'M0 0C1.31 -1.22 0.81 -3.05 0 -5.54C-0.81 -3.77 -1.31 -1.11 0 0Z'
+const LEAF_I = 'M0 0C1.38 -1.25 0.86 -3.12 0 -5.68C-0.86 -3.86 -1.38 -1.14 0 0Z'
+const LEAF_J = 'M0 0C1.24 -1.12 0.77 -2.81 0 -5.11C-0.77 -3.48 -1.24 -1.02 0 0Z'
+const LEAF_K = 'M0 0C1.3 -1.14 0.81 -2.86 0 -5.2C-0.81 -3.54 -1.3 -1.04 0 0Z'
+const LEAF_L = 'M0 0C1.17 -1.03 0.73 -2.57 0 -4.68C-0.73 -3.18 -1.17 -0.94 0 0Z'
+const CUP = 'M22.4 15.3H41.6C43.15 15.3 44.05 16.8 43.7 18.4C42.7 23.6 39.8 29.2 35.4 32.6C34.1 33.6 33.1 34.15 32 34.15C30.9 34.15 29.9 33.6 28.6 32.6C24.2 29.2 21.3 23.6 20.3 18.4C19.95 16.8 20.85 15.3 22.4 15.3Z'
+const STAR = 'M32 18.45L33.44 22.62L37.85 22.7L34.33 25.36L35.61 29.58L32 27.05L28.39 29.58L29.67 25.36L26.15 22.7L30.56 22.62Z'
+const BASE = 'M31.25 33.9H32.75L33.15 41.15H30.85ZM27.2 41.15H36.8L38.5 44.35H25.5ZM23.9 44.35H40.1V46.2H23.9ZM21.2 46.2H42.8V49.9H21.2Z'
+const HANDLE_L = 'M23.2 17.1C15.8 17.6 13.2 23.5 16.4 29.4C18.4 33 22.8 33.4 25.6 30.6'
+const HANDLE_R = 'M40.8 17.1C48.2 17.6 50.8 23.5 47.6 29.4C45.6 33 41.2 33.4 38.4 30.6'
+const BOLT = 'M0 15.4H70L84 10.2H148L162 5.2H226L240 0.8L259 2.4L242 4.6L228 8.2H164L150 13.2H86L72 18.2H0Z'
