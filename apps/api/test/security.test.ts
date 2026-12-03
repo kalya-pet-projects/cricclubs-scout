@@ -23,11 +23,19 @@ test('GET /health needs no token', async () => {
   assert.deepEqual(await res.json(), { ok: true, service: 'cricscout-api' });
 });
 
-test('missing or unknown tokens are 401 and scouting does not require a user row', async () => {
+test('a missing token reads a public dossier and an unknown token is still 401', async () => {
   const { app } = world();
   const open = await app.request('/api/teams/dabangg/dossier');
-  assert.equal(open.status, 401);
-  assert.deepEqual(await open.json(), { error: 'unauthorized' });
+  assert.equal(open.status, 200);
+  assert.equal((await bodyOf(open)).view, 'anonymous');
+
+  const me = await app.request('/api/me');
+  assert.equal(me.status, 401);
+  assert.deepEqual(await me.json(), { error: 'unauthorized' });
+
+  const bad = await app.request('/api/teams/dabangg/dossier', { headers: auth('nope') });
+  assert.equal(bad.status, 401);
+  assert.deepEqual(await bad.json(), { error: 'unauthorized' });
 
   const reads = { users: 0 };
   const counting = new InMemoryStore();
@@ -100,7 +108,7 @@ test('league-scoped player dossier is opponent and ignores ?view=self', async ()
   }
 });
 
-test('team-scoped player sees only the granted opponent', async () => {
+test('a team-scoped player gets opponent for the granted team and anonymous for the rest', async () => {
   const { app, token } = world();
   token('team', claims({ sub: 'player-3', grants: [{ league: 'srca', team: 'goodfellas', scope: 'team' }] }));
 
@@ -112,35 +120,56 @@ test('team-scoped player sees only the granted opponent', async () => {
   assert.equal(hasKey(allowedBody, 'our_strength'), false);
 
   for (const id of ['dabangg', 'warriors']) {
-    const denied = await app.request(`/api/teams/${id}/dossier`, { headers: auth('team') });
-    assert.equal(denied.status, 403, id);
-    assert.deepEqual(await denied.json(), { error: 'forbidden' });
+    const preview = await app.request(`/api/teams/${id}/dossier`, { headers: auth('team') });
+    assert.equal(preview.status, 200, id);
+    const body = await bodyOf(preview);
+    assert.equal(body.view, 'anonymous');
+    assert.equal(hasKey(body, 'how_to_beat_them'), false);
+    assert.equal(hasKey(body, 'our_strength'), false);
+    assert.equal(Object.hasOwn(body, 'players'), false);
   }
 
   const list = await app.request('/api/leagues/srca/teams', { headers: auth('team') });
   assert.equal(list.status, 200);
   const listed = (await bodyOf(list)).teams as Array<{ id: string; view: string; is_tagged: boolean; logo: string | null }>;
-  assert.deepEqual(listed.map((team) => team.id), ['goodfellas']);
-  assert.equal(listed[0].view, 'opponent');
-  assert.equal(listed[0].is_tagged, false);
-  assert.equal(listed[0].logo, null);
+  assert.deepEqual(listed.map((team) => team.id), ['dabangg', 'goodfellas', 'warriors']);
+  const byId = Object.fromEntries(listed.map((team) => [team.id, team]));
+  assert.equal(byId.goodfellas.view, 'opponent');
+  assert.equal(byId.goodfellas.is_tagged, false);
+  assert.equal(byId.goodfellas.logo, null);
+  assert.equal(byId.dabangg.view, 'anonymous');
+  assert.equal(byId.dabangg.is_tagged, false);
+  assert.equal(byId.dabangg.logo, 'https://media.cricclubs.com/documentsRep/teamLogos/dabangg.jpg');
+  assert.equal(byId.warriors.view, 'anonymous');
+  assert.equal(byId.warriors.is_tagged, false);
 });
 
-test('a player is forbidden from a team in an ungranted league', async () => {
+test('a granted player can browse every league, with anonymous view outside the grant', async () => {
   const { app, token } = world();
   token('league', claims({ sub: 'player-2', grants: [{ league: 'srca', team: '', scope: 'league' }] }));
-  const res = await app.request('/api/teams/chhavas/dossier', { headers: auth('league') });
-  assert.equal(res.status, 403);
-  assert.deepEqual(await res.json(), { error: 'forbidden' });
+  const res = await app.request('/api/teams/chhavas/dossier?view=self', { headers: auth('league') });
+  assert.equal(res.status, 200);
+  const body = await bodyOf(res);
+  assert.equal(body.view, 'anonymous');
+  assert.equal(hasKey(body, 'how_to_beat_them'), false);
+  assert.equal(hasKey(body, 'our_strength'), false);
+  assert.equal(hasKey(body, 'our_weakness'), false);
+  assert.equal(hasKey(body, 'prepare_next_match'), false);
+  assert.equal(Object.hasOwn(body, 'players'), false);
+  assert.equal(res.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
+  assert.match(res.headers.get('vary') ?? '', /Authorization/);
 
   const leagues = await app.request('/api/leagues', { headers: auth('league') });
   assert.equal(leagues.status, 200);
   const ids = ((await bodyOf(leagues)).leagues as Array<{ id: string }>).map((league) => league.id);
-  assert.deepEqual(ids, ['srca']);
+  assert.deepEqual(ids, ['ddcl', 'srca']);
 
   const other = await app.request('/api/leagues/ddcl/teams', { headers: auth('league') });
-  assert.equal(other.status, 403);
-  assert.deepEqual(await other.json(), { error: 'forbidden' });
+  assert.equal(other.status, 200);
+  const teams = (await bodyOf(other)).teams as Array<{ id: string; view: string; is_tagged: boolean }>;
+  assert.deepEqual(teams.map((team) => team.id), ['chhavas']);
+  assert.equal(teams[0].view, 'anonymous');
+  assert.equal(teams[0].is_tagged, false);
 });
 
 test('league list and team list annotate self versus opponent', async () => {
@@ -367,6 +396,111 @@ test('reading opponent then self does not strip the stored snapshot', async () =
   assert.equal(hasKey(second, 'how_to_beat_them'), false);
 });
 
+test('anonymous and ungranted readers get a sanitized public dossier for every league', async () => {
+  const { app, store, token } = world();
+  store.putSnapshot({
+    team_id: 'dabangg',
+    period: 'last5',
+    version: 9,
+    payload: {
+      overview: { matches: 3 },
+      players: [{
+        name: 'Secret Batter',
+        player_id: 'secret-id',
+        batting: { marker: 'LEAK_BATTING' },
+        bowling: { marker: 'LEAK_BOWLING' },
+        fielding: { marker: 'LEAK_FIELDING' },
+        last5_form: { batting: 'LEAK_FORM' },
+        official_points: { batting: 3, bowling: 4, fielding: 5, total: 12, mom: 2, note: 'LEAK_POINTS_NOTE' },
+      }],
+      player_stats: { batting: [{ name: 'Secret Batter', runs: 40 }] },
+      results: [{ id: 'm1' }],
+      grounds: ['Ground A'],
+      our_strength: 'LEAK_STRENGTH',
+      our_weakness: 'LEAK_WEAKNESS',
+      prepare_next_match: 'LEAK_PREPARE',
+      how_to_beat_them: 'LEAK_BEAT',
+    },
+  });
+  token('open', claims({ sub: 'open-user' }));
+  token('opponent', claims({ sub: 'player-2', grants: [{ league: 'srca', team: '', scope: 'league' }] }));
+
+  const leagues = await app.request('/api/leagues');
+  assert.equal(leagues.status, 200);
+  assert.deepEqual(
+    ((await bodyOf(leagues)).leagues as Array<{ id: string }>).map((league) => league.id),
+    ['ddcl', 'srca'],
+  );
+
+  const teams = await app.request('/api/leagues/ddcl/teams');
+  assert.equal(teams.status, 200);
+  const listed = (await bodyOf(teams)).teams as Array<{ id: string; view: string; is_tagged: boolean }>;
+  assert.equal(listed[0].id, 'chhavas');
+  assert.equal(listed[0].view, 'anonymous');
+  assert.equal(listed[0].is_tagged, false);
+
+  const missing = await app.request('/api/leagues/missing/teams');
+  assert.equal(missing.status, 404);
+
+  const both = await app.request('/api/teams/dabangg/dossier?period=Both');
+  assert.equal(both.status, 400);
+
+  for (const path of ['/api/teams/dabangg/dossier', '/api/teams/dabangg/dossier?view=self']) {
+    const res = await app.request(path);
+    assert.equal(res.status, 200, path);
+    const body = await bodyOf(res);
+    assert.equal(body.view, 'anonymous');
+    assert.equal(Object.hasOwn(body, 'players'), false);
+    assert.equal(hasKey(body, 'how_to_beat_them'), false);
+    assert.equal(hasKey(body, 'our_strength'), false);
+    assert.equal(hasKey(body, 'our_weakness'), false);
+    assert.equal(hasKey(body, 'prepare_next_match'), false);
+    assert.equal(hasKey(body, 'last5_form'), false);
+    assert.ok(body.overview);
+    assert.ok(body.results);
+    assert.ok(body.grounds);
+    const stats = body.player_stats as { batting?: unknown; total?: unknown };
+    assert.deepEqual(stats.batting, [{ name: 'Secret Batter', runs: 40 }]);
+    assert.deepEqual(stats.total, [{
+      name: 'Secret Batter',
+      official_points: { batting: 3, bowling: 4, fielding: 5, total: 12, mom: 2 },
+    }]);
+    const text = JSON.stringify(body);
+    assert.equal(text.includes('LEAK_'), false);
+    assert.equal(text.includes('secret-id'), false);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
+    assert.equal(res.headers.get('vary'), 'Authorization, Origin');
+    assert.equal(res.headers.get('etag'), dossierEtag(9, 'dabangg', 'last5', 'anonymous', SEEDED_PERIODS));
+  }
+
+  const signedOutTag = (await app.request('/api/teams/dabangg/dossier')).headers.get('etag');
+  const ungranted = await app.request('/api/teams/chhavas/dossier', { headers: auth('open') });
+  assert.equal(ungranted.status, 200);
+  assert.equal((await bodyOf(ungranted)).view, 'anonymous');
+  assert.equal(ungranted.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
+  assert.match(ungranted.headers.get('vary') ?? '', /Authorization/);
+
+  const granted = await app.request('/api/teams/dabangg/dossier', { headers: auth('opponent') });
+  assert.equal(granted.status, 200);
+  const grantedBody = await bodyOf(granted);
+  assert.equal(grantedBody.view, 'opponent');
+  assert.equal(grantedBody.how_to_beat_them, 'LEAK_BEAT');
+  assert.equal(hasKey(grantedBody, 'our_strength'), false);
+  assert.equal(granted.headers.get('cache-control'), 'private, max-age=300');
+  assert.notEqual(granted.headers.get('etag'), signedOutTag);
+
+  const cached = await app.request('/api/teams/dabangg/dossier', {
+    headers: { 'if-none-match': signedOutTag ?? '' },
+  });
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get('etag'), signedOutTag);
+  assert.equal(cached.headers.get('cache-control'), 'public, max-age=60, stale-while-revalidate=300');
+  assert.equal(await cached.text(), '');
+
+  const adminUsers = await app.request('/api/admin/users');
+  assert.equal(adminUsers.status, 401);
+});
+
 test('an approved admin may request either dossier view', async () => {
   const { app, token } = world();
   token('admin', claims({ sub: 'admin-1', app_role: 'admin', tagged_team_ids: ['dabangg'] }));
@@ -380,4 +514,7 @@ test('an approved admin may request either dossier view', async () => {
   assert.equal(asOpponent.how_to_beat_them, MARKER.beat);
   assert.equal(hasKey(asOpponent, 'our_strength'), false);
   assert.equal(defaultTagged.view, 'self');
+  const defaultOther = await bodyOf(await app.request('/api/teams/warriors/dossier', { headers: auth('admin') }));
+  assert.equal(defaultOther.view, 'opponent');
+  assert.equal(defaultOther.how_to_beat_them, MARKER.beat);
 });

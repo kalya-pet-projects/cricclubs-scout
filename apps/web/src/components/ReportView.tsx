@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import type { Dossier, Insight, PrepareNext, StatTable } from '../api/types'
 import { beatAreas } from '../lib/tabs'
 import { hue, initials } from '../lib/format'
@@ -9,11 +10,11 @@ export function ReportView({ dossier, tab }: { dossier: Dossier; tab: string }) 
   return (
     <div id="panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
       {tab === 'overview' ? <Overview dossier={dossier} /> : null}
-      {tab === 'players' ? <Players dossier={dossier} /> : null}
+      {tab === 'players' ? (view === 'anonymous' ? <SignInToUnlock title="Players" /> : <Players dossier={dossier} />) : null}
       {tab === 'stats' ? <PlayerStats dossier={dossier} /> : null}
       {tab === 'results' ? <Results dossier={dossier} /> : null}
       {tab === 'grounds' ? <Grounds dossier={dossier} /> : null}
-      {tab === 'beat' && view === 'opponent' ? <HowToBeat dossier={dossier} /> : null}
+      {tab === 'beat' ? (view === 'anonymous' ? <SignInToUnlock title="How to Beat Them" /> : view === 'opponent' ? <HowToBeat dossier={dossier} /> : null) : null}
       {tab === 'strength' && view === 'self' ? <InsightCard icon="💪" title="Our Strength" insight={dossier.strength} empty="No strength is qualified in this window." /> : null}
       {tab === 'weakness' && view === 'self' ? <InsightCard icon="📉" title="Our Weakness" insight={dossier.weakness} empty="No weakness is qualified in this window." /> : null}
       {tab === 'prepare' && view === 'self' ? <Prepare insight={dossier.prepare} /> : null}
@@ -87,12 +88,23 @@ function Overview({ dossier }: { dossier: Dossier }) {
           </div>
         </div>
       </Card>
-      <Card icon="🧠" title="Strategy notes">
-        {overview.notes.length ? (
-          <ul className="notes">{overview.notes.map(note => <li key={note}>{note}</li>)}</ul>
-        ) : <p className="note">No notes for this period.</p>}
-      </Card>
+      {dossier.view === 'anonymous' ? null : (
+        <Card icon="🧠" title="Strategy notes">
+          {overview.notes.length ? (
+            <ul className="notes">{overview.notes.map(note => <li key={note}>{note}</li>)}</ul>
+          ) : <p className="note">No notes for this period.</p>}
+        </Card>
+      )}
     </>
+  )
+}
+
+function SignInToUnlock({ title }: { title: string }) {
+  return (
+    <Card icon="🔒" title={title}>
+      <p>Sign in to unlock full scouting for this team, including players to watch, weak spots, and how to beat them.</p>
+      <p><Link className="btn" to="/signin">Sign in</Link></p>
+    </Card>
   )
 }
 

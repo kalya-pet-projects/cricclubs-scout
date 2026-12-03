@@ -17,16 +17,17 @@ export function App() {
       </main>
     )
   }
-  if (!auth.me) return <AuthPage />
-  if (auth.me.status === 'pending') {
+  if (auth.me?.status === 'pending') {
     return <PendingPage me={auth.me} onSaved={next => { void auth.refreshMe().catch(() => next) }} onSignOut={() => { void auth.signOut() }} />
   }
-  if (auth.me.status === 'revoked') return <RevokedPage me={auth.me} onSignOut={() => { void auth.signOut() }} />
+  if (auth.me?.status === 'revoked') return <RevokedPage me={auth.me} onSignOut={() => { void auth.signOut() }} />
+  const me = auth.me
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/admin" element={<AdminPage me={auth.me} onChanged={() => { void auth.refreshMe() }} onSignOut={() => { void auth.signOut() }} />} />
-        <Route path="*" element={<ScoutingPage me={auth.me} onSignOut={() => { void auth.signOut() }} />} />
+        <Route path="/signin" element={<AuthPage />} />
+        {me ? <Route path="/admin" element={<AdminPage me={me} onChanged={() => { void auth.refreshMe() }} onSignOut={() => { void auth.signOut() }} />} /> : null}
+        <Route path="*" element={<ScoutingPage me={me} onSignOut={me ? () => { void auth.signOut() } : undefined} />} />
       </Routes>
     </BrowserRouter>
   )

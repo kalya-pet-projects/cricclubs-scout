@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { Persona } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
 import { Brand } from '../components/ui'
@@ -31,7 +32,7 @@ export function AuthPage() {
         <section className="welcome">
           <div className="wball" aria-hidden="true" />
           <h1>Know your<br /><span>opponent.</span></h1>
-          <p className="lead">Form, players, grounds, and a plan for the next match. Sign in to open the teams you are allowed to see.</p>
+          <p className="lead">Form, player stats, results, and grounds are open to everyone. Sign in to unlock players to watch and how to beat them.</p>
         </section>
         <section className="card">
           <div className="ch"><span className="ic" aria-hidden="true">🔐</span><h2>Sign in</h2></div>
@@ -48,6 +49,7 @@ export function AuthPage() {
           {auth.notice ? <p className="ok">{auth.notice}</p> : null}
           {auth.error ? <p className="msg" role="alert">{auth.error}</p> : null}
         </section>
+        <p className="guest-return"><Link to="/" className="ghost">Continue as guest</Link></p>
         {auth.demoAvailable ? (
           <section className="card">
             <div className="ch"><span className="ic" aria-hidden="true">🧪</span><h2>Local demo</h2></div>

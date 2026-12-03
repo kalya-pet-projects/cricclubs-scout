@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, setAccessToken, setApiTransport, setDemoPersona, showDemoSwitcher, supabaseConfigured } from '../api/client'
+import { api, setAccessToken, setApiTransport, setDemoPersona, setGuestApi, showDemoSwitcher, supabaseConfigured } from '../api/client'
 import type { Me, Persona } from '../api/types'
 import { getSupabase } from './supabase'
 
@@ -61,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return
       }
       if (!supabase) {
+        setGuestApi()
         if (!ignore) setReady(true)
         return
       }
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (!ignore) setError(err instanceof Error ? err.message : 'Could not load your account')
           })
         } else if (!sessionStorage.getItem(PERSONA_KEY)) {
+          setGuestApi()
           setMe(null)
         }
       })
@@ -148,6 +150,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     sessionStorage.removeItem(PERSONA_KEY)
+    setGuestApi()
     setApiTransport('auto')
     setAccessToken(null)
     setMe(null)

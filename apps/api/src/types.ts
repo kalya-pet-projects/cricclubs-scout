@@ -2,6 +2,8 @@ export type AppStatus = 'pending' | 'approved' | 'revoked';
 export type AppRole = 'player' | 'admin';
 export type GrantScope = 'league' | 'team';
 export type TeamView = 'self' | 'opponent';
+/** Response view. `anonymous` is a public preview, not a stored snapshot row. */
+export type DossierView = TeamView | 'anonymous';
 
 /** Grant carried in the access token. `is_tagged` is not a claim; tags live in `tagged_team_ids`. */
 export interface Grant {
