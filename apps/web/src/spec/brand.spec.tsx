@@ -60,6 +60,7 @@ describe('multi-sport sidebar and footer', () => {
       getScout: vi.fn(async () => {
         throw new Error('scout is not used in this test')
       }),
+      getStandings: vi.fn(),
     }
     render(
       <MemoryRouter initialEntries={['/']}>

@@ -17,7 +17,7 @@ import {
   type StandingRow,
 } from '../api/fpl'
 import { createApi } from '../api/client'
-import { demoMe } from '../api/mock'
+import { ApiError, demoMe } from '../api/mock'
 import { FplPage } from '../pages/FplPage'
 import { ScoutingPage } from '../pages/ScoutingPage'
 import { formatLeagueSize, formatRank } from '../lib/fpl'
@@ -264,6 +264,13 @@ function linkedApi(scout: (leagueId: number, query?: { myTeamId?: number; rivalT
     getProfile: vi.fn(async () => LINKED),
     putProfile: vi.fn(async (body: FplProfileUpdate) => applyUpdate(body)),
     getScout: vi.fn(async (leagueId: number, query?: { myTeamId?: number; rivalTeamId?: number }) => scout(leagueId, query)),
+    getStandings: vi.fn(async (leagueId: number, page = 1) => ({
+      league_id: leagueId,
+      page,
+      page_size: 50,
+      has_next: false,
+      standings: [],
+    })),
   }
 }
 
@@ -285,6 +292,7 @@ describe('Premier League sidebar', () => {
       getProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
       putProfile: vi.fn(),
       getScout: vi.fn(),
+      getStandings: vi.fn(),
     }
     renderAt('/', <ScoutingPage api={createApi({ demo: true, persona: 'player' })} me={demoMe('player')} fplApi={fplApi} />)
 
@@ -317,6 +325,7 @@ describe('Premier League sidebar', () => {
       getProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
       putProfile: vi.fn(),
       getScout: vi.fn(),
+      getStandings: vi.fn(),
     }
     renderAt('/fantasy/premier-league', <ScoutingPage me={demoMe('player')} fplApi={fplApi} />)
     expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
@@ -834,6 +843,7 @@ describe('FPL team outside the mini-league', () => {
       })),
       putProfile: vi.fn(),
       getScout: vi.fn(async () => report),
+      getStandings: vi.fn(),
     }
   }
 
@@ -933,5 +943,144 @@ describe('FPL dialog dismiss', () => {
     expect(screen.getByRole('dialog', { name: 'Team ID / Settings' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('FPL standings pagination', () => {
+  const gamma = standing({
+    entry_id: 404,
+    team_name: 'Gamma FC',
+    manager_name: 'Greta',
+    rank: 51,
+    total_points: 900,
+    gap_to_first: null,
+  })
+  const deepMine = standing({
+    entry_id: 6981430,
+    team_name: 'Kunal XI',
+    manager_name: 'Kunal Ugale',
+    rank: 60,
+    total_points: 800,
+    is_my_team: false,
+  })
+
+  function pagedReport(leagueId: number): ScoutReport {
+    const report = alphaReport(leagueId)
+    report.standings_page = 1
+    report.standings_has_next = leagueId === 590560
+    report.standings_page_size = 50
+    return report
+  }
+
+  function pagedApi() {
+    const api = linkedApi(leagueId => pagedReport(leagueId))
+    api.getStandings = vi.fn(async (leagueId: number, page = 1) => {
+      if (page === 2) {
+        return { league_id: leagueId, page, page_size: 50, has_next: true, standings: [gamma, deepMine] }
+      }
+      return {
+        league_id: leagueId,
+        page,
+        page_size: 50,
+        has_next: false,
+        standings: [standing({
+          entry_id: 505,
+          team_name: 'Delta FC',
+          manager_name: 'Drew',
+          rank: 101,
+          total_points: 400,
+        })],
+      }
+    })
+    return api
+  }
+
+  it('pages standings without reloading scout, caches pages, and keeps a later rival selected', async () => {
+    const user = userEvent.setup()
+    const api = pagedApi()
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+    expect(await screen.findByText('GW 14')).toBeInTheDocument()
+    const scoutCalls = vi.mocked(api.getScout).mock.calls.length
+
+    await user.click(screen.getByRole('tab', { name: 'Standings' }))
+    const pager = screen.getByRole('navigation', { name: 'Standings pages' })
+    expect(within(pager).getByRole('button', { name: 'Previous' })).toBeDisabled()
+    expect(within(pager).getByRole('button', { name: 'Next' })).toBeEnabled()
+    expect(within(pager).getByText('Page 1')).toBeInTheDocument()
+    expect(within(pager).getByText('1\u20133')).toBeInTheDocument()
+
+    await user.click(within(pager).getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('button', { name: 'Gamma FC' })).toBeInTheDocument()
+    expect(api.getStandings).toHaveBeenCalledTimes(1)
+    expect(api.getStandings).toHaveBeenCalledWith(590560, 2)
+    expect(api.getScout).toHaveBeenCalledTimes(scoutCalls)
+    const table = screen.getByRole('table', { name: 'Mini-league standings' })
+    const mine = within(table).getByText('Kunal XI').closest('tr')
+    expect(mine).toHaveClass('fpl-mine')
+    expect(within(mine as HTMLElement).getByText('My Team')).toBeInTheDocument()
+    expect(within(mine as HTMLElement).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(pager).getByText('Page 2')).toBeInTheDocument()
+    expect(within(pager).getByText('51\u201352')).toBeInTheDocument()
+
+    await user.click(within(table).getByRole('button', { name: 'Gamma FC' }))
+    expect(screen.getByRole('tab', { name: 'Rival Scout' })).toHaveAttribute('aria-selected', 'true')
+    const rival = screen.getByLabelText('Manager / Rival')
+    expect(rival).toHaveValue('404')
+    expect(within(rival).getByRole('option', { name: /Gamma FC/ })).toBeInTheDocument()
+    expect(api.getScout).toHaveBeenLastCalledWith(590560, { rivalTeamId: 404 })
+
+    await user.click(screen.getByRole('tab', { name: 'Standings' }))
+    await user.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(await screen.findByRole('button', { name: 'Alpha FC' })).toBeInTheDocument()
+    expect(api.getStandings).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('button', { name: 'Gamma FC' })).toBeInTheDocument()
+    expect(api.getStandings).toHaveBeenCalledTimes(1)
+
+    await user.selectOptions(screen.getByLabelText('Mini-league'), '111')
+    await screen.findByRole('tab', { name: 'Standings' })
+    expect(vi.mocked(api.getScout).mock.calls.some(call => call[0] === 111)).toBe(true)
+    expect(screen.getByText('Page 1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Gamma FC' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(api.getStandings).toHaveBeenCalledTimes(1)
+
+    await user.selectOptions(screen.getByLabelText('Mini-league'), '590560')
+    await user.click(await screen.findByRole('tab', { name: 'Standings' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(await screen.findByRole('button', { name: 'Gamma FC' })).toBeInTheDocument()
+    expect(api.getStandings).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a loading status, then an inline error, without leaving page 1', async () => {
+    const user = userEvent.setup()
+    let rejectPage: (error: Error) => void = () => {}
+    const api = linkedApi(leagueId => pagedReport(leagueId))
+    api.getStandings = vi.fn(() => new Promise<never>((_resolve, reject) => {
+      rejectPage = reject
+    }))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+    expect(await screen.findByText('GW 14')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Standings' }))
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Loading page 2')
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Alpha FC' })).toBeInTheDocument()
+    rejectPage(new ApiError(502, 'fpl_unavailable'))
+    const table = await screen.findByRole('table', { name: 'Mini-league standings' })
+    const card = table.closest('section') as HTMLElement
+    expect(await within(card).findByRole('alert')).toHaveTextContent('Fantasy Premier League is unavailable right now. Try again shortly.')
+    expect(within(card).getByRole('button', { name: 'Alpha FC' })).toBeInTheDocument()
+    expect(within(card).getByText('Page 1')).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: 'Next' })).toBeEnabled()
+    expect(api.getScout).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the standings pager from widening the page', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles.css'), 'utf8')
+    expect(css).toMatch(/\.fpl-pager\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.fpl-pager-label\{[^}]*min-width:0[^}]*overflow:hidden/)
+    expect(css).toMatch(/\.fpl-standings\{[^}]*min-width:0[^}]*max-width:100%/)
   })
 })

@@ -145,6 +145,10 @@ export interface ScoutReport {
     my_team_id: number | null
   }
   standings: StandingRow[]
+  /** Present on live scout responses. Page 1 is the only standings page included here. */
+  standings_page?: number
+  standings_has_next?: boolean
+  standings_page_size?: number
   effective_ownership: ScoutPlayer[]
   my_team?: MyTeamSummary | null
   rival_comparison: RivalComparison | null
@@ -156,10 +160,20 @@ export interface FplScoutQuery {
   rivalTeamId?: number
 }
 
+/** `GET /api/fpl/leagues/:leagueId/standings?page=N`. */
+export interface StandingsPage {
+  league_id: number
+  page: number
+  page_size: number
+  has_next: boolean
+  standings: StandingRow[]
+}
+
 export interface FplApi {
   getProfile(): Promise<FplProfileResponse>
   putProfile(body: FplProfileUpdate): Promise<FplProfileResponse>
   getScout(leagueId: number, query?: FplScoutQuery): Promise<ScoutReport>
+  getStandings(leagueId: number, page?: number): Promise<StandingsPage>
 }
 
 export interface FplApiOptions {
@@ -205,6 +219,9 @@ export function createFplApi(options: FplApiOptions = {}): FplApi {
       if (query?.rivalTeamId != null) params.set('rivalTeamId', String(query.rivalTeamId))
       const suffix = params.toString()
       return request<ScoutReport>(`/api/fpl/leagues/${leagueId}/scout${suffix ? `?${suffix}` : ''}`)
+    },
+    getStandings(leagueId, page = 1) {
+      return request<StandingsPage>(`/api/fpl/leagues/${leagueId}/standings?page=${page}`)
     },
   }
 }

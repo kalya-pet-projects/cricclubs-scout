@@ -354,6 +354,7 @@ function isPublicRead(c: AppContext): boolean {
   if (/^\/api\/leagues\/[^/]+\/teams$/.test(path)) return true;
   if (/^\/api\/teams\/[^/]+\/dossier$/.test(path)) return true;
   if (/^\/api\/fpl\/leagues\/[^/]+\/scout$/.test(path)) return true;
+  if (/^\/api\/fpl\/leagues\/[^/]+\/standings$/.test(path)) return true;
   return false;
 }
 

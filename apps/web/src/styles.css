@@ -371,6 +371,14 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-head .page-tabs{flex:none;width:100%;min-width:0;max-width:100%;padding-bottom:0}
 .fpl-head .tab-legend{padding-bottom:0}
 .fpl-head .fpl-actions{margin-left:auto;align-self:center}
+.fpl-standings{min-width:0;max-width:100%;box-sizing:border-box}
+.fpl-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;max-width:100%;margin-top:12px;box-sizing:border-box}
+.fpl-pager .ghost{flex:0 1 auto;height:36px;min-width:0;padding:0 12px;white-space:nowrap}
+.fpl-pager-label{flex:1 1 auto;min-width:0;overflow:hidden;text-align:center}
+.fpl-pager-label b,.fpl-pager-label span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fpl-pager-label b{font-size:13px}
+.fpl-pager-label span{color:var(--mut);font-size:12px;font-weight:700}
+.fpl-pager-loading{margin:8px 0 0;text-align:center}
 .fpl-scroll{overflow-x:auto;margin:0;min-width:0;max-width:100%;-webkit-overflow-scrolling:touch}
 .fpl-scroll table{width:100%;border-collapse:collapse}
 .fpl-scroll th,.fpl-scroll td{padding:10px 12px;text-align:left;white-space:nowrap;vertical-align:middle}
