@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import html from '../../index.html?raw'
 import favicon from '../../public/favicon.svg?raw'
 import manifest from '../../public/manifest.json'
@@ -41,10 +41,17 @@ describe('multi-sport sidebar and footer', () => {
     const user = userEvent.setup()
     const me = demoMe('player')
     const api = createApi({ demo: true, persona: 'player' })
+    const fplApi = {
+      getProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
+      putProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
+      getScout: vi.fn(async () => {
+        throw new Error('scout is not used in this test')
+      }),
+    }
     render(
       <MemoryRouter initialEntries={['/']}>
         <Routes>
-          <Route path="*" element={<ScoutingPage api={api} me={me} />} />
+          <Route path="*" element={<ScoutingPage api={api} me={me} fplApi={fplApi} />} />
         </Routes>
       </MemoryRouter>,
     )
@@ -62,7 +69,8 @@ describe('multi-sport sidebar and footer', () => {
     expect(screen.getByRole('button', { name: 'Fantasy Leagues' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('link', { name: 'Cricket' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Baseball Soon' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Premier League (EPL) Soon' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveAttribute('href', '/fpl')
+    expect(screen.queryByRole('link', { name: 'Premier League (EPL) Soon' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'UEFA Champions League Soon' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'American Football (NFL) Soon' })).toBeInTheDocument()
 
@@ -70,7 +78,7 @@ describe('multi-sport sidebar and footer', () => {
     expect(screen.getByRole('button', { name: 'Sports Leagues' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('link', { name: 'Cricket' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Baseball Soon' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Premier League (EPL) Soon' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Sports Leagues' }))
     expect(screen.getByRole('link', { name: 'Cricket' })).toBeInTheDocument()
 
@@ -86,16 +94,21 @@ describe('multi-sport sidebar and footer', () => {
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     expect(screen.getByRole('link', { name: 'Baseball Soon' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: 'Cricket' })).not.toHaveAttribute('aria-current')
-    await user.click(screen.getByRole('link', { name: 'Premier League (EPL) Soon' }))
-    expect(await screen.findByRole('heading', { name: 'Coming Soon — Premier League fantasy' })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Premier League (EPL)' }))
+    expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
+    expect(screen.getByText(/fantasy\.premierleague\.com\/entry\/<ID>\/event/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Coming Soon — Premier League fantasy' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveClass('on')
+    expect(screen.getByRole('link', { name: 'Cricket' })).not.toHaveAttribute('aria-current')
+    await user.click(screen.getByRole('link', { name: 'UEFA Champions League Soon' }))
+    expect(await screen.findByRole('heading', { name: 'Coming Soon — Champions League fantasy' })).toBeInTheDocument()
     expect(screen.getByText('Fixture Difficulty')).toBeInTheDocument()
     expect(screen.getByText('Form & Projections')).toBeInTheDocument()
     expect(screen.getByText('Transfer/Waiver Targets')).toBeInTheDocument()
     expect(screen.getByText('Mini-League Rivals')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Menu' }))
-    await user.click(screen.getByRole('link', { name: 'UEFA Champions League Soon' }))
-    expect(await screen.findByRole('heading', { name: 'Coming Soon — Champions League fantasy' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Menu' }))
     await user.click(screen.getByRole('link', { name: 'American Football (NFL) Soon' }))

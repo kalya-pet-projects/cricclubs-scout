@@ -40,12 +40,12 @@ export const SPORT_NAV: readonly LeagueNavItem[] = [
   {
     id: 'epl',
     label: 'Premier League (EPL)',
-    href: '/soon/premier-league',
+    href: '/fpl',
     mark: 'E',
-    soon: true,
+    soon: false,
     group: 'fantasy',
     headline: 'Premier League fantasy',
-    lede: 'Premier League fantasy is on the way. Plan the gameweek with fixture difficulty, form and projections, transfer and waiver targets, and the rivals in your mini-league.',
+    lede: 'Scout a Premier League mini-league: standings, effective ownership, a rival, and a transfer and chip plan.',
     points: FANTASY_POINTS,
   },
   {
@@ -75,7 +75,27 @@ export const SPORT_NAV: readonly LeagueNavItem[] = [
 export const SPORTS_LEAGUES = SPORT_NAV.filter(item => item.group === 'sports')
 export const FANTASY_LEAGUES = SPORT_NAV.filter(item => item.group === 'fantasy')
 
+export function normalizePath(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+}
+
+/** Premier League scouting is served at both the sidebar href and the longer fantasy path. */
+export const FPL_PATHS = ['/fpl', '/fantasy/premier-league'] as const
+
+export function isFplPath(pathname: string): boolean {
+  const path = normalizePath(pathname)
+  return FPL_PATHS.some(item => item === path)
+}
+
+/** Live items use Cricket's active treatment: gold link, no Soon pill. */
+export function navIsActive(item: LeagueNavItem, pathname: string, onAdmin: boolean): boolean {
+  if (onAdmin) return false
+  const path = normalizePath(pathname)
+  if (item.id === 'epl') return isFplPath(path)
+  return path === item.href
+}
+
 export function previewFromPath(pathname: string): LeagueNavItem | null {
-  const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname
+  const path = normalizePath(pathname)
   return SPORT_NAV.find(item => item.soon && item.href === path) ?? null
 }

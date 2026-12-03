@@ -17,9 +17,17 @@ import {
   teamsForLeague,
 } from '../lib/league'
 import { periodOptions, tabsForView } from '../lib/tabs'
-import { previewFromPath } from '../lib/sports'
+import type { FplApi } from '../api/fpl'
+import { isFplPath, previewFromPath } from '../lib/sports'
+import { FplPage } from './FplPage'
 
-export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me | null; onSignOut?: () => void }) {
+export function ScoutingPage({ api, me, onSignOut, fplApi }: { api?: Api; me?: Me | null; onSignOut?: () => void; fplApi?: FplApi }) {
+  const location = useLocation()
+  if (isFplPath(location.pathname)) return <FplPage me={me ?? null} onSignOut={onSignOut} api={fplApi} />
+  return <CricketScouting api={api} me={me} onSignOut={onSignOut} />
+}
+
+function CricketScouting({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me | null; onSignOut?: () => void }) {
   const location = useLocation()
   const preview = previewFromPath(location.pathname)
   const guest = meProp === null

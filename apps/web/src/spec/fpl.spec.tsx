@@ -1,0 +1,483 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  type FplApi,
+  type FplPosition,
+  type FplProfileResponse,
+  type FplProfileUpdate,
+  type PlayerCard,
+  type ScoutPlayer,
+  type ScoutReport,
+  type StandingRow,
+} from '../api/fpl'
+import { createApi } from '../api/client'
+import { demoMe } from '../api/mock'
+import { FplPage } from '../pages/FplPage'
+import { ScoutingPage } from '../pages/ScoutingPage'
+
+const LINKED: FplProfileResponse = {
+  linked: true,
+  profile: {
+    fpl_team_id: 6981430,
+    team_name: 'Kunal XI',
+    manager_name: 'Kunal Ugale',
+    pinned_league_ids: [590560],
+    overall_points: 1490,
+    overall_rank: 250000,
+    current_event: 14,
+  },
+  discovered_leagues: [
+    { id: 590560, name: 'RL', entry_rank: 2, entry_last_rank: 1, pinned: true },
+    { id: 111, name: 'Friends', entry_rank: 6, entry_last_rank: 6, pinned: false },
+  ],
+}
+
+function card(id: number, name: string, team: string, position: FplPosition, form: number, price: number): PlayerCard {
+  return { id, name, team_short: team, position, form, price }
+}
+
+function standing(partial: Partial<StandingRow> & Pick<StandingRow, 'entry_id' | 'team_name' | 'manager_name' | 'rank' | 'total_points'>): StandingRow {
+  return {
+    last_rank: partial.rank,
+    gw_points: 40,
+    gap_to_first: 0,
+    cushion_over_second: 0,
+    is_my_team: false,
+    captain_name: null,
+    active_chip: null,
+    chips_used: [],
+    chips_remaining: [],
+    ...partial,
+  }
+}
+
+function scoutPlayer(partial: Partial<ScoutPlayer> & Pick<ScoutPlayer, 'id' | 'name' | 'classification'>): ScoutPlayer {
+  return {
+    team_short: 'LIV',
+    position: 'MID',
+    form: 5,
+    price: 8,
+    ownership_pct: 20,
+    effective_ownership_pct: 20,
+    owned_by_me: false,
+    captained_by_me: false,
+    rival_count: 1,
+    ...partial,
+  }
+}
+
+const alpha = standing({
+  entry_id: 101,
+  team_name: 'Alpha FC',
+  manager_name: 'Alex',
+  rank: 1,
+  last_rank: 3,
+  gw_points: 70,
+  total_points: 1500,
+  cushion_over_second: 10,
+  captain_name: 'Haaland',
+  chips_remaining: ['bboost'],
+})
+
+const mine = standing({
+  entry_id: 6981430,
+  team_name: 'Kunal XI',
+  manager_name: 'Kunal Ugale',
+  rank: 2,
+  last_rank: 1,
+  gw_points: 55,
+  total_points: 1490,
+  gap_to_first: 10,
+  is_my_team: true,
+  captain_name: 'Salah',
+  chips_remaining: ['wildcard', '3xc'],
+})
+
+const beta = standing({
+  entry_id: 303,
+  team_name: 'Beta FC',
+  manager_name: 'Blair',
+  rank: 3,
+  last_rank: 3,
+  gw_points: 42,
+  total_points: 1410,
+  gap_to_first: 90,
+  captain_name: 'Watkins',
+})
+
+const salah = card(1, 'Salah', 'LIV', 'MID', 8.2, 14.5)
+const palmer = card(2, 'Palmer', 'CHE', 'MID', 7.1, 10.8)
+const haaland = card(3, 'Haaland', 'MCI', 'FWD', 7.4, 14.1)
+const gabriel = card(4, 'Gabriel', 'ARS', 'DEF', 4.2, 6.1)
+
+function reportFor(leagueId: number, rival: StandingRow, gap: number, reasoning: string, standings: StandingRow[]): ScoutReport {
+  return {
+    league: {
+      id: leagueId,
+      name: leagueId === 590560 ? 'RL' : `League ${leagueId}`,
+      current_gw: 14,
+      next_gw: 15,
+      manager_count: standings.length,
+      my_team_id: 6981430,
+    },
+    standings,
+    effective_ownership: [
+      scoutPlayer({
+        id: 1,
+        name: 'Salah',
+        classification: 'shield',
+        ownership_pct: 40,
+        effective_ownership_pct: 80,
+        owned_by_me: true,
+        captained_by_me: true,
+        form: 8.2,
+        price: 14.5,
+      }),
+      scoutPlayer({
+        id: 3,
+        name: 'Haaland',
+        team_short: 'MCI',
+        position: 'FWD',
+        classification: 'threat',
+        ownership_pct: 50,
+        effective_ownership_pct: 55,
+        form: 7.4,
+        price: 14.1,
+      }),
+      scoutPlayer({
+        id: 2,
+        name: 'Palmer',
+        team_short: 'CHE',
+        classification: 'differential',
+        ownership_pct: 12,
+        effective_ownership_pct: 18,
+        form: 7.1,
+        price: 10.8,
+      }),
+      scoutPlayer({
+        id: 5,
+        name: 'Watkins',
+        team_short: 'AVL',
+        position: 'FWD',
+        classification: 'neutral',
+        ownership_pct: 30,
+        effective_ownership_pct: 30,
+        form: 4,
+        price: 9,
+      }),
+    ],
+    rival_comparison: {
+      my_team: standings.find(row => row.is_my_team) ?? mine,
+      rival_team: rival,
+      points_gap: gap,
+      shared_players: [gabriel],
+      my_differentials: [palmer],
+      rival_differentials: [haaland],
+      captain_shield_vs_sword: {
+        shield_pick: { id: salah.id, name: salah.name, form: salah.form, position: salah.position },
+        sword_pick: { id: palmer.id, name: palmer.name, form: palmer.form, position: palmer.position },
+        reasoning,
+      },
+      fixture_swing: {
+        gameweeks: [15, 16, 17, 18],
+        my_avg_fdr: 2.2,
+        rival_avg_fdr: 3.6,
+        advantage: 'mine',
+        my_players: [{ ...palmer, avg_fdr: 2.2 }],
+        rival_players: [{ ...haaland, avg_fdr: 3.6 }],
+      },
+    },
+    transfer_and_chip_plan: {
+      recommendations: [
+        'You are 10 behind first. Captain a sword from your differentials (Palmer).',
+        'Triple Captain is still available and your differentials have the easier run.',
+        'Chips still available: wildcard, 3xc.',
+      ],
+    },
+  }
+}
+
+function alphaReport(leagueId = 590560): ScoutReport {
+  return reportFor(
+    leagueId,
+    alpha,
+    -10,
+    'You trail by 10. Palmer is the sword, the captaincy that can close the gap. Salah is the shield if you would rather limit the damage.',
+    [alpha, mine, beta],
+  )
+}
+
+function betaReport(leagueId = 590560): ScoutReport {
+  return reportFor(
+    leagueId,
+    beta,
+    80,
+    'You lead by 80 against Beta.',
+    [alpha, mine, beta],
+  )
+}
+
+function leaderReport(leagueId = 590560): ScoutReport {
+  const leader = standing({ ...mine, rank: 1, last_rank: 2, total_points: 1500, gap_to_first: 0, cushion_over_second: 12 })
+  const chaser = standing({ ...alpha, rank: 2, last_rank: 1, total_points: 1488, gap_to_first: 12, cushion_over_second: 0 })
+  return reportFor(leagueId, chaser, 12, 'You lead by 12. Salah is the shield.', [leader, chaser, beta])
+}
+
+function applyUpdate(body: FplProfileUpdate): FplProfileResponse {
+  const pins = body.pinned_league_ids ?? LINKED.profile?.pinned_league_ids ?? []
+  const known = new Map(LINKED.discovered_leagues.map(league => [league.id, { ...league }]))
+  for (const id of pins) {
+    if (!known.has(id)) known.set(id, { id, name: null, entry_rank: null, entry_last_rank: null, pinned: true })
+  }
+  const discovered = [...known.values()].map(league => ({ ...league, pinned: pins.includes(league.id) }))
+  discovered.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.id - b.id)
+  return {
+    linked: true,
+    profile: {
+      ...(LINKED.profile ?? {
+        fpl_team_id: body.fpl_team_id,
+        team_name: null,
+        manager_name: null,
+        pinned_league_ids: [],
+        overall_points: null,
+        overall_rank: null,
+        current_event: null,
+      }),
+      fpl_team_id: body.fpl_team_id,
+      pinned_league_ids: pins,
+    },
+    discovered_leagues: discovered,
+  }
+}
+
+function linkedApi(scout: (leagueId: number, query?: { myTeamId?: number; rivalTeamId?: number }) => ScoutReport | Promise<ScoutReport>): FplApi {
+  return {
+    getProfile: vi.fn(async () => LINKED),
+    putProfile: vi.fn(async (body: FplProfileUpdate) => applyUpdate(body)),
+    getScout: vi.fn(async (leagueId: number, query?: { myTeamId?: number; rivalTeamId?: number }) => scout(leagueId, query)),
+  }
+}
+
+function renderAt(path: string, ui: ReactElement) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/signin" element={<h1>Sign in page</h1>} />
+        <Route path="*" element={ui} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('Premier League sidebar', () => {
+  it('promotes Premier League to a live route and leaves the other fantasy leagues soon', async () => {
+    const user = userEvent.setup()
+    const fplApi: FplApi = {
+      getProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
+      putProfile: vi.fn(),
+      getScout: vi.fn(),
+    }
+    renderAt('/', <ScoutingPage api={createApi({ demo: true, persona: 'player' })} me={demoMe('player')} fplApi={fplApi} />)
+
+    expect(await screen.findByLabelText('Team')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    const epl = screen.getByRole('link', { name: 'Premier League (EPL)' })
+    expect(epl).toHaveAttribute('href', '/fpl')
+    expect(epl).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: 'Cricket' })).toHaveClass('on')
+    expect(screen.getByRole('link', { name: 'Baseball Soon' })).toHaveAttribute('href', '/soon/baseball')
+    expect(screen.getByRole('link', { name: 'UEFA Champions League Soon' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'American Football (NFL) Soon' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Premier League (EPL) Soon' })).not.toBeInTheDocument()
+
+    await user.click(epl)
+    expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveClass('on')
+    expect(screen.getByRole('link', { name: 'Cricket' })).not.toHaveAttribute('aria-current')
+
+    await user.click(screen.getByRole('link', { name: 'Cricket' }))
+    expect(await screen.findByLabelText('Team')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Link your FPL team' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the Premier League link active on the longer fantasy path', async () => {
+    const user = userEvent.setup()
+    const fplApi: FplApi = {
+      getProfile: vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] })),
+      putProfile: vi.fn(),
+      getScout: vi.fn(),
+    }
+    renderAt('/fantasy/premier-league', <ScoutingPage me={demoMe('player')} fplApi={fplApi} />)
+    expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: 'Premier League (EPL)' })).toHaveClass('on')
+  })
+})
+
+describe('FPL onboarding and selectors', () => {
+  it('links a team id, then loads the first pinned mini-league', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi((leagueId, query) => (query?.rivalTeamId === 303 ? betaReport(leagueId) : alphaReport(leagueId)))
+    api.getProfile = vi.fn(async () => ({ linked: false, profile: null, discovered_leagues: [] }))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+
+    expect(await screen.findByRole('heading', { name: 'Link your FPL team' })).toBeInTheDocument()
+    expect(screen.getByText(/fantasy\.premierleague\.com\/entry\/<ID>\/event/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('FPL Team ID'), 'abc')
+    await user.click(screen.getByRole('button', { name: 'Save team' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid FPL team id.')
+    expect(api.putProfile).not.toHaveBeenCalled()
+
+    await user.clear(screen.getByLabelText('FPL Team ID'))
+    await user.type(screen.getByLabelText('FPL Team ID'), '6981430')
+    await user.click(screen.getByRole('button', { name: 'Save team' }))
+
+    expect(await screen.findByLabelText('Mini-league')).toHaveValue('590560')
+    expect(screen.getByRole('option', { name: 'RL · 590560' })).toBeInTheDocument()
+    expect(api.putProfile).toHaveBeenCalledWith({ fpl_team_id: 6981430 })
+    expect(await screen.findByRole('option', { name: 'My Team · Kunal XI' })).toBeDisabled()
+    expect(api.getScout).toHaveBeenCalledWith(590560, {})
+    expect(screen.getByLabelText('Manager / Rival')).toHaveValue('101')
+    expect(screen.getAllByText('My Team').length).toBeGreaterThan(0)
+  })
+
+  it('defaults the rival to #2 when my team is #1 and refetches the selected rival', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi((leagueId, query) => (query?.rivalTeamId === 303 ? betaReport(leagueId) : leaderReport(leagueId)))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+
+    expect(await screen.findByRole('option', { name: '#2 Alpha FC — Alex' })).toBeInTheDocument()
+    const rival = screen.getByLabelText('Manager / Rival')
+    expect(rival).toHaveValue('101')
+    expect(api.getScout).toHaveBeenCalledWith(590560, {})
+    expect(screen.getByText('Cushion over #2')).toBeInTheDocument()
+
+    await user.selectOptions(rival, '303')
+    expect(await screen.findByText('You lead by 80 against Beta.')).toBeInTheDocument()
+    expect(api.getScout).toHaveBeenCalledWith(590560, { rivalTeamId: 303 })
+    expect(screen.getByRole('tab', { name: 'Rival Scout' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('pins a new mini-league id and updates the team from settings', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi(leagueId => alphaReport(leagueId))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+    expect(await screen.findByLabelText('Mini-league')).toHaveValue('590560')
+
+    await user.click(screen.getByRole('button', { name: '+ Add Mini-League ID' }))
+    await user.type(screen.getByLabelText('Mini-league ID'), '222')
+    await user.click(screen.getByRole('button', { name: 'Add mini-league' }))
+    expect(await screen.findByLabelText('Mini-league')).toHaveValue('222')
+    expect(api.putProfile).toHaveBeenCalledWith({ fpl_team_id: 6981430, pinned_league_ids: [590560, 222] })
+    expect(api.getScout).toHaveBeenCalledWith(222, {})
+
+    await user.click(screen.getByRole('button', { name: 'Team ID / Settings' }))
+    const team = screen.getByLabelText('FPL Team ID')
+    await user.clear(team)
+    await user.type(team, '99')
+    await user.click(screen.getByRole('checkbox', { name: 'RL · 590560' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Mini-league 222' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Friends · 111' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(api.putProfile).toHaveBeenCalledWith({ fpl_team_id: 99, pinned_league_ids: [111] })
+  })
+})
+
+describe('FPL guest preview', () => {
+  it('previews a public mini-league and offers sign-in to save it', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi(leagueId => alphaReport(leagueId))
+    api.getProfile = vi.fn()
+    renderAt('/fpl', <FplPage me={null} api={api} />)
+
+    expect(screen.getByRole('heading', { name: 'Preview a mini-league' })).toBeInTheDocument()
+    expect(screen.getByText(/save your team and pinned leagues/i)).toBeInTheDocument()
+    expect(screen.getAllByRole('link', { name: 'Sign in' }).every(link => link.getAttribute('href') === '/signin')).toBe(true)
+    expect(api.getProfile).not.toHaveBeenCalled()
+
+    await user.type(screen.getByLabelText('Mini-league ID'), '590560')
+    await user.type(screen.getByLabelText('Team ID'), '6981430')
+    await user.click(screen.getByRole('button', { name: 'Preview mini-league' }))
+
+    expect(await screen.findByText('14 / 15')).toBeInTheDocument()
+    expect(screen.getByLabelText('Mini-league')).toHaveValue('590560')
+    expect(api.getScout).toHaveBeenCalledWith(590560, { myTeamId: 6981430 })
+    expect(api.putProfile).not.toHaveBeenCalled()
+  })
+})
+
+describe('FPL scouting tabs', () => {
+  it('shows standings, ownership, the rival scout, and the chip plan', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi((leagueId, query) => (query?.rivalTeamId === 303 ? betaReport(leagueId) : alphaReport(leagueId)))
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={api} />)
+
+    expect(await screen.findByText('14 / 15')).toBeInTheDocument()
+    expect(screen.getByText('Current / next GW')).toBeInTheDocument()
+    expect(screen.getByText('My rank')).toBeInTheDocument()
+    expect(screen.getByText('#2')).toBeInTheDocument()
+    expect(screen.getAllByText('Gap to #1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Chips remaining').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('Up 2')).toBeInTheDocument()
+    expect(screen.getByLabelText('Down 1')).toBeInTheDocument()
+    expect(screen.getAllByText('Wildcard').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Triple Captain').length).toBeGreaterThan(0)
+    const table = screen.getByRole('table', { name: 'Mini-league standings' })
+    expect(within(table).getByText('Kunal XI')).toBeInTheDocument()
+    expect(within(table).getByText('My Team')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Beta FC' }))
+    expect(await screen.findByText('You lead by 80 against Beta.')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Rival Scout' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('You lead by 80')).toBeInTheDocument()
+    expect(screen.getAllByText('Kunal XI').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Beta FC').length).toBeGreaterThan(0)
+    expect(screen.getByText('Protect the lead with a player you both start.')).toBeInTheDocument()
+    expect(screen.getByText('Chase or attack with a differential captain.')).toBeInTheDocument()
+    expect(screen.getByText('Your differentials have the easier run')).toBeInTheDocument()
+    expect(screen.getByText('2.2')).toBeInTheDocument()
+    expect(screen.getByText('3.6')).toBeInTheDocument()
+    expect(screen.getByText('GW 15, 16, 17, 18')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My differentials' }).closest('section')).toHaveTextContent('Palmer')
+    expect(screen.getByRole('heading', { name: 'Rival differentials' }).closest('section')).toHaveTextContent('Haaland')
+    await user.click(screen.getByRole('button', { name: 'Shared core (1)' }))
+    expect(screen.getByText('Gabriel')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'EO & Differentials' }))
+    expect(screen.getByText('Captain counts as 2× effective ownership. Triple Captain counts as 3×.')).toBeInTheDocument()
+    expect(screen.getByText('2×')).toBeInTheDocument()
+    expect(screen.getByText('Owned')).toBeInTheDocument()
+    expect(screen.getByText('Captained')).toBeInTheDocument()
+    expect(screen.getByText('Shield')).toBeInTheDocument()
+    expect(screen.getByText('Threat')).toBeInTheDocument()
+    expect(screen.getByText('Differential')).toBeInTheDocument()
+    expect(screen.getByText('LIV · MID')).toBeInTheDocument()
+    expect(screen.getByText('£14.5')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Threats' }))
+    expect(screen.getByText('Haaland')).toBeInTheDocument()
+    expect(screen.queryByText('Salah')).not.toBeInTheDocument()
+    expect(screen.queryByText('Palmer')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'All' }))
+    await user.type(screen.getByRole('searchbox', { name: 'Search players' }), 'pal')
+    expect(screen.getByText('Palmer')).toBeInTheDocument()
+    expect(screen.queryByText('Haaland')).not.toBeInTheDocument()
+    await user.clear(screen.getByRole('searchbox', { name: 'Search players' }))
+    await user.click(screen.getByRole('button', { name: 'Shields' }))
+    expect(screen.getByText('Salah')).toBeInTheDocument()
+    expect(screen.queryByText('Palmer')).not.toBeInTheDocument()
+    expect(screen.queryByText('Haaland')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Transfer & Chip Plan' }))
+    const plan = screen.getByRole('heading', { name: 'Transfer & chip plan' }).closest('section')
+    expect(plan).toHaveTextContent('Captain a sword from your differentials (Palmer).')
+    expect(plan).toHaveTextContent('Triple Captain is still available')
+    expect(plan).toHaveTextContent('wildcard, 3xc')
+  })
+})

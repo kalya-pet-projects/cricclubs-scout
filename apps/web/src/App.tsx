@@ -3,6 +3,7 @@ import { useAuth } from './auth/AuthContext'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
 import { PendingPage, RevokedPage } from './pages/PendingPage'
+import { FplPage } from './pages/FplPage'
 import { ScoutingPage } from './pages/ScoutingPage'
 
 export function App() {
@@ -27,6 +28,8 @@ export function App() {
       <Routes>
         <Route path="/signin" element={<AuthPage />} />
         {me ? <Route path="/admin" element={<AdminPage me={me} onChanged={() => { void auth.refreshMe() }} onSignOut={() => { void auth.signOut() }} />} /> : null}
+        <Route path="/fpl" element={<FplPage me={me} onSignOut={me ? () => { void auth.signOut() } : undefined} />} />
+        <Route path="/fantasy/premier-league" element={<FplPage me={me} onSignOut={me ? () => { void auth.signOut() } : undefined} />} />
         <Route path="*" element={<ScoutingPage me={me} onSignOut={me ? () => { void auth.signOut() } : undefined} />} />
       </Routes>
     </BrowserRouter>
