@@ -1,8 +1,12 @@
 import type {
   AppStatus,
+  ClaimDisputeRecord,
+  ClaimDisputeStatus,
+  ClaimVerificationSource,
   DossierSnapshot,
   League,
   NewLeague,
+  PlayerClaimRecord,
   RequestPatch,
   StoredGrant,
   TeamRecord,
@@ -11,10 +15,19 @@ import type {
   UserRecord,
 } from '../types.ts';
 
-export class StoreError extends Error {
-  readonly code: 'not_found' | 'not_pending' | 'league_exists' | 'store_error';
+export type StoreErrorCode =
+  | 'not_found'
+  | 'not_pending'
+  | 'league_exists'
+  | 'dispute_exists'
+  | 'dispute_already_resolved'
+  | 'claim_conflict'
+  | 'store_error';
 
-  constructor(message: string, code: 'not_found' | 'not_pending' | 'league_exists' | 'store_error' = 'store_error') {
+export class StoreError extends Error {
+  readonly code: StoreErrorCode;
+
+  constructor(message: string, code: StoreErrorCode = 'store_error') {
     super(message);
     this.name = 'StoreError';
     this.code = code;
@@ -69,7 +82,40 @@ export interface FplProfileStore {
   upsertFplProfile(userId: string, input: FplProfileInput): Promise<FplProfile>;
 }
 
-export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore, FplProfileStore {}
+export interface UpsertClaimInput {
+  user_id: string;
+  cricclubs_player_id: string;
+  player_url: string;
+  player_name: string | null;
+  league_id: string;
+  team_id: string;
+  verified_via: ClaimVerificationSource;
+}
+
+export interface CreateDisputeInput {
+  cricclubs_player_id: string;
+  player_url: string;
+  player_name: string | null;
+  league_id: string;
+  team_id: string;
+  existing_holder_user_id: string;
+  challenger_user_id: string;
+  note: string | null;
+}
+
+export interface TeamClaimStore {
+  findTeamPlayerByCcId(leagueId: string, teamId: string, ccPlayerId: string): Promise<{ canonical_name: string } | null>;
+  listTeamAliases(teamId: string): Promise<string[]>;
+  getPlayerClaimByCcId(ccPlayerId: string): Promise<PlayerClaimRecord | null>;
+  listUserClaims(userId: string): Promise<PlayerClaimRecord[]>;
+  upsertPlayerClaimAndGrant(input: UpsertClaimInput): Promise<PlayerClaimRecord>;
+  createClaimDispute(input: CreateDisputeInput): Promise<ClaimDisputeRecord>;
+  listUserDisputes(userId: string): Promise<ClaimDisputeRecord[]>;
+  listClaimDisputes(status?: ClaimDisputeStatus): Promise<ClaimDisputeRecord[]>;
+  resolveClaimDispute(disputeId: string, action: 'approve' | 'reject', adminId: string): Promise<ClaimDisputeRecord>;
+}
+
+export interface AppStore extends TeamDirectoryStore, SnapshotStore, AdminStore, FplProfileStore, TeamClaimStore {}
 
 export interface DbResult {
   data: unknown;
@@ -91,4 +137,5 @@ export interface DbQuery extends PromiseLike<DbResult> {
 /** Minimal surface of a Supabase service-role client. */
 export interface DbClient {
   from(table: string): DbQuery;
+  rpc?(fn: string, args?: Record<string, unknown>): PromiseLike<DbResult>;
 }

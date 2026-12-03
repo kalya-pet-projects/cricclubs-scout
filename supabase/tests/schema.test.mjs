@@ -214,6 +214,27 @@ test('initial migration defines every spec table and column', () => {
   assert.match(normalized, /membership_version = (public\.)?users\.membership_version \+ 1|membership_version := old\.membership_version \+ 1|membership_version = membership_version \+ 1/);
 });
 
+test('instant signup and team claims migration sets approved default, adds claim/dispute tables with RLS, and hardens resolve RPC', () => {
+  const sql = readRepo('migrations/20261203000002_instant_signup_and_team_claims.sql');
+  const normalized = norm(sql);
+  assert.match(normalized, /alter table public\.users alter column status set default 'approved'/);
+  assert.match(normalized, /update public\.users set status = 'approved' where status = 'pending'/);
+  const newUser = norm(functionSource(sql, 'handle_new_user'));
+  assert.match(newUser, /'approved'/);
+  assert.match(newUser, /'player'/);
+  assert.match(normalized, /create table if not exists public\.player_profile_claims/);
+  assert.match(normalized, /cricclubs_player_id text not null unique/);
+  assert.match(normalized, /create table if not exists public\.claim_disputes/);
+  assert.match(normalized, /create unique index if not exists claim_disputes_open_unique_idx on public\.claim_disputes \(cricclubs_player_id, challenger_user_id\) where status = 'open'/);
+  assert.match(normalized, /alter table public\.player_profile_claims enable row level security/);
+  assert.match(normalized, /alter table public\.claim_disputes enable row level security/);
+  const resolveFn = norm(functionSource(sql, 'resolve_claim_dispute'));
+  assert.match(resolveFn, /security definer/);
+  assert.match(resolveFn, /set search_path = public/);
+  assert.match(resolveFn, /for update/);
+  assert.match(normalized, /revoke execute on function public\.resolve_claim_dispute\(uuid, text, uuid\) from public, anon, authenticated/);
+});
+
 test('team logo migration adds logo_url and leaves RLS and privileges alone', () => {
   const sql = logoSql();
   const normalized = norm(sql);

@@ -1,13 +1,20 @@
 import { formatScanLine } from '../lib/scan'
 import { isBothPeriod, periodOptions } from '../lib/tabs'
 import type {
+  AdminEscalation,
   AdminLists,
   Api,
   ApproveBody,
   BeatArea,
   Dossier,
+  ClaimTeamBody,
+  ClaimTeamResponse,
   CreatedLeague,
+  CricketClaim,
+  CricketClaimsList,
+  CricketDispute,
   Grant,
+  ReportFakeBody,
   GrantInput,
   Insight,
   League,
@@ -25,10 +32,14 @@ import type {
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  code?: string
+  data?: Record<string, unknown>
+  constructor(status: number, message: string, code?: string, data?: Record<string, unknown>) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
+    this.data = data
   }
 }
 
@@ -574,6 +585,25 @@ export function createDemoApi(initial: Persona = 'player'): Api {
     if (me.role !== 'admin' || me.status !== 'approved') throw new ApiError(403, 'Admin only')
   }
 
+
+  const claimsList: CricketClaim[] = []
+  const disputesList: AdminEscalation[] = []
+
+  function demoParsePlayerId(rawUrl: string): string | null {
+    try {
+      const u = new URL(rawUrl.trim())
+      const host = u.hostname.replace(/^www\./, '').toLowerCase()
+      if (host !== 'cricclubs.com' && !host.endsWith('.cricclubs.com')) return null
+      for (const [k, v] of u.searchParams) {
+        if (k.toLowerCase() === 'playerid' && v.trim()) return v.trim()
+      }
+      const m = u.pathname.match(/\/(?:player|player-stats)\/([A-Za-z0-9_=-]+)/i)
+      return m?.[1] ?? null
+    } catch {
+      return null
+    }
+  }
+
   return {
     async getMe() {
       return clone(current())
@@ -685,6 +715,145 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       leagues.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
       return created
     },
+    async getCricketClaims(): Promise<CricketClaimsList> {
+      const me = current()
+      return {
+        claims: clone(claimsList.filter(item => item.user_id === me.id)),
+        disputes: clone(disputesList.filter(item => item.challenger_user_id === me.id)),
+      }
+    },
+    async claimTeam(body: ClaimTeamBody): Promise<ClaimTeamResponse> {
+      const me = current()
+      if (me.status !== 'approved') throw new ApiError(403, 'Account not approved', 'forbidden')
+      const ccId = demoParsePlayerId(body.player_url)
+      if (!ccId) throw new ApiError(400, 'Enter a valid CricClubs player profile URL.', 'invalid_player_url')
+      if (ccId === '999999') {
+        throw new ApiError(422, 'We could not verify that this CricClubs profile belongs to this team.', 'roster_mismatch')
+      }
+      if (ccId === '503503') {
+        throw new ApiError(503, 'CricClubs could not be reached right now. Please try again in a moment.', 'cricclubs_unavailable')
+      }
+      const league = leagues.find(item => item.id === body.league_id)
+      const team = CATALOG.find(item => item.id === body.team_id)
+      if (!league || !team) throw new ApiError(404, 'Not found', 'not_found')
+      const existing = claimsList.find(item => item.cricclubs_player_id === ccId)
+      if (existing && existing.user_id !== me.id) {
+        throw new ApiError(409, 'This CricClubs player profile is already claimed by another account.', 'already_claimed', {
+          cricclubs_player_id: ccId,
+          league_id: body.league_id,
+          team_id: body.team_id,
+        })
+      }
+      const now = new Date().toISOString()
+      let saved = existing
+      if (saved) {
+        saved.league_id = league.id
+        saved.league_name = league.name
+        saved.team_id = team.id
+        saved.team_name = team.name
+        saved.player_url = body.player_url.trim()
+        saved.updated_at = now
+      } else {
+        saved = {
+          id: crypto.randomUUID(),
+          user_id: me.id,
+          cricclubs_player_id: ccId,
+          player_url: body.player_url.trim(),
+          player_name: me.requested_name ?? me.email,
+          league_id: league.id,
+          league_name: league.name,
+          team_id: team.id,
+          team_name: team.name,
+          verified_via: 'db',
+          created_at: now,
+          updated_at: now,
+        }
+        claimsList.push(saved)
+      }
+      const hasGrant = me.grants.some(g => g.league_id === league.id && g.team_id === team.id && g.is_tagged)
+      if (!hasGrant) {
+        me.grants.push({
+          id: crypto.randomUUID(),
+          league_id: league.id,
+          league_name: league.name,
+          team_id: team.id,
+          team_name: team.name,
+          is_tagged: true,
+          scope: 'team',
+        })
+      }
+      return { claim: clone(saved), granted: true, verified_via: 'db' }
+    },
+    async reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute> {
+      const me = current()
+      const ccId = demoParsePlayerId(body.player_url)
+      if (!ccId) throw new ApiError(400, 'Enter a valid CricClubs player profile URL.', 'invalid_player_url')
+      const league = leagues.find(item => item.id === body.league_id)
+      const team = CATALOG.find(item => item.id === body.team_id)
+      if (!league || !team) throw new ApiError(404, 'Not found', 'not_found')
+      if (disputesList.some(d => d.status === 'open' && d.cricclubs_player_id === ccId && d.challenger_user_id === me.id)) {
+        throw new ApiError(409, 'You already have an open escalation for this player profile.', 'dispute_exists')
+      }
+      const existing = claimsList.find(item => item.cricclubs_player_id === ccId)
+      const holderId = existing?.user_id ?? 'existing-holder'
+      const holder = people.get(holderId)
+      const dispute: AdminEscalation = {
+        id: crypto.randomUUID(),
+        cricclubs_player_id: ccId,
+        player_url: body.player_url.trim(),
+        player_name: existing?.player_name ?? null,
+        league_id: league.id,
+        league_name: league.name,
+        team_id: team.id,
+        team_name: team.name,
+        existing_holder_user_id: holderId,
+        existing_holder_email: holder?.email ?? 'holder@example.com',
+        challenger_user_id: me.id,
+        challenger_email: me.email,
+        note: body.note?.trim() || null,
+        status: 'open',
+        created_at: new Date().toISOString(),
+        resolved_at: null,
+        resolved_by: null,
+      }
+      disputesList.push(dispute)
+      return clone(dispute)
+    },
+    async adminListEscalations(status): Promise<AdminEscalation[]> {
+      assertAdmin()
+      return clone(status ? disputesList.filter(d => d.status === status) : disputesList)
+    },
+    async adminResolveEscalation(disputeId: string, action: 'approve' | 'reject'): Promise<AdminEscalation> {
+      assertAdmin()
+      const dispute = disputesList.find(d => d.id === disputeId)
+      if (!dispute) throw new ApiError(404, 'Not found', 'not_found')
+      if (dispute.status !== 'open') throw new ApiError(409, 'Already resolved', 'dispute_already_resolved')
+      const adminUser = current()
+      dispute.status = action === 'approve' ? 'approved' : 'rejected'
+      dispute.resolved_at = new Date().toISOString()
+      dispute.resolved_by = adminUser.id
+      if (action === 'approve') {
+        const claim = claimsList.find(c => c.cricclubs_player_id === dispute.cricclubs_player_id)
+        if (claim) claim.user_id = dispute.challenger_user_id
+        const oldHolder = people.get(dispute.existing_holder_user_id)
+        if (oldHolder) {
+          oldHolder.grants = oldHolder.grants.filter(g => !(g.team_id === dispute.team_id && g.is_tagged))
+        }
+        const challenger = people.get(dispute.challenger_user_id)
+        if (challenger && !challenger.grants.some(g => g.team_id === dispute.team_id && g.is_tagged)) {
+          challenger.grants.push({
+            id: crypto.randomUUID(),
+            league_id: dispute.league_id,
+            league_name: dispute.league_name,
+            team_id: dispute.team_id,
+            team_name: dispute.team_name,
+            is_tagged: true,
+            scope: 'team',
+          })
+        }
+      }
+      return clone(dispute)
+    },
   }
 }
 
@@ -761,6 +930,21 @@ export function createGuestApi(): Api {
       throw new ApiError(401, 'Not signed in')
     },
     async adminCreateLeague() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async getCricketClaims() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async claimTeam() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async reportFakeClaim() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminListEscalations() {
+      throw new ApiError(401, 'Not signed in')
+    },
+    async adminResolveEscalation() {
       throw new ApiError(401, 'Not signed in')
     },
   }

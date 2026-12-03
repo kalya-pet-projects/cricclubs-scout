@@ -4,6 +4,8 @@ export type GrantScope = 'league' | 'team';
 export type TeamView = 'self' | 'opponent';
 /** Response view. `anonymous` is a public preview, not a stored snapshot row. */
 export type DossierView = TeamView | 'anonymous';
+export type ClaimVerificationSource = 'db' | 'live_cricclubs' | 'admin_transfer';
+export type ClaimDisputeStatus = 'open' | 'approved' | 'rejected';
 
 /** Grant carried in the access token. `is_tagged` is not a claim; tags live in `tagged_team_ids`. */
 export interface Grant {
@@ -65,6 +67,8 @@ export interface TeamRecord {
   name: string;
   /** Absolute logo URL, or null when the team has no logo. */
   logo: string | null;
+  /** CricClubs team id when known. */
+  cc_team_id?: string | null;
 }
 
 export interface DossierSnapshot {
@@ -86,6 +90,7 @@ export interface DossierSnapshot {
 
 export interface UserRecord {
   id: string;
+  email?: string;
   status: AppStatus;
   role: AppRole;
   grants: StoredGrant[];
@@ -110,4 +115,34 @@ export interface UserIdentity {
   membership_version: number;
   /** Present when the caller knows the auth email. The users row requires one. */
   email?: string;
+}
+
+export interface PlayerClaimRecord {
+  id: string;
+  user_id: string;
+  cricclubs_player_id: string;
+  player_url: string;
+  player_name: string | null;
+  league_id: string;
+  team_id: string;
+  verified_via: ClaimVerificationSource;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClaimDisputeRecord {
+  id: string;
+  cricclubs_player_id: string;
+  player_url: string;
+  player_name: string | null;
+  league_id: string;
+  team_id: string;
+  existing_holder_user_id: string;
+  challenger_user_id: string;
+  note: string | null;
+  status: ClaimDisputeStatus;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
 }

@@ -16,11 +16,17 @@ import {
   periodChoices,
 } from './snapshot'
 import type {
+  AdminEscalation,
   AdminLists,
   AdminUser,
   Api,
+  ClaimTeamBody,
+  ClaimTeamResponse,
   CreateLeagueBody,
   CreatedLeague,
+  CricketClaimsList,
+  CricketDispute,
+  ReportFakeBody,
   Dossier,
   Grant,
   GrantInput,
@@ -80,7 +86,18 @@ export function createLiveApi(options: LiveApiOptions = {}): Api {
     const response = await fetchImpl(`${base}${path}`, { ...init, headers })
     if (!response.ok) {
       const detail = await response.text()
-      throw new ApiError(response.status, detail || response.statusText)
+      let parsed: Record<string, unknown> | undefined
+      try {
+        const value = JSON.parse(detail) as unknown
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          parsed = value as Record<string, unknown>
+        }
+      } catch {
+        // plain text error body
+      }
+      const code = typeof parsed?.error === 'string' ? parsed.error : undefined
+      const msg = typeof parsed?.message === 'string' ? parsed.message : (detail || response.statusText)
+      throw new ApiError(response.status, msg, code, parsed)
     }
     if (response.status === 204) return undefined as T
     return response.json() as Promise<T>
@@ -151,6 +168,47 @@ export function createLiveApi(options: LiveApiOptions = {}): Api {
         body: JSON.stringify(leagueEnvelope(body)),
       })
       return normalizeCreatedLeague(raw)
+    },
+    async getCricketClaims(): Promise<CricketClaimsList> {
+      const body = await request<{ claims?: CricketClaimsList['claims']; disputes?: CricketClaimsList['disputes'] }>('/api/cricket/claims')
+      return {
+        claims: Array.isArray(body.claims) ? body.claims : [],
+        disputes: Array.isArray(body.disputes) ? body.disputes : [],
+      }
+    },
+    async claimTeam(body: ClaimTeamBody): Promise<ClaimTeamResponse> {
+      return request<ClaimTeamResponse>('/api/cricket/claims', {
+        method: 'POST',
+        body: JSON.stringify({
+          league_id: body.league_id,
+          team_id: body.team_id,
+          player_url: body.player_url,
+        }),
+      })
+    },
+    async reportFakeClaim(body: ReportFakeBody): Promise<CricketDispute> {
+      const raw = await request<{ dispute: CricketDispute }>('/api/cricket/claims/disputes', {
+        method: 'POST',
+        body: JSON.stringify({
+          league_id: body.league_id,
+          team_id: body.team_id,
+          player_url: body.player_url,
+          ...(body.note ? { note: body.note } : {}),
+        }),
+      })
+      return raw.dispute
+    },
+    async adminListEscalations(status): Promise<AdminEscalation[]> {
+      const q = status ? `?status=${encodeURIComponent(status)}` : ''
+      const raw = await request<{ escalations?: AdminEscalation[] }>(`/api/admin/escalations${q}`)
+      return Array.isArray(raw.escalations) ? raw.escalations : []
+    },
+    async adminResolveEscalation(disputeId: string, action: 'approve' | 'reject'): Promise<AdminEscalation> {
+      const raw = await request<{ escalation: AdminEscalation }>(`/api/admin/escalations/${encodeURIComponent(disputeId)}/resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      })
+      return raw.escalation
     },
   }
 }

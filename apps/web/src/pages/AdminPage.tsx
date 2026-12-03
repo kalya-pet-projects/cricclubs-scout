@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ApiError, api as defaultApi, type Api } from '../api/client'
-import type { AdminLists, CreatedLeague, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
+import type { AdminEscalation, AdminLists, CreatedLeague, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
 import { Shell } from '../components/Shell'
 import { canAccessAdmin } from '../lib/access'
 
 export function AdminPage({ api = defaultApi, me, onChanged, onSignOut, onAccountChange }: { api?: Api; me: Me; onChanged?: (me: Me) => void; onSignOut?: () => void; onAccountChange?: (me: Me) => void }) {
   const [lists, setLists] = useState<AdminLists | null>(null)
+  const [escalations, setEscalations] = useState<AdminEscalation[]>([])
+  const [resolvingId, setResolvingId] = useState<string | null>(null)
   const [leagues, setLeagues] = useState<League[]>([])
   const [teamsByLeague, setTeamsByLeague] = useState<Record<string, TeamSummary[]>>({})
   const [drafts, setDrafts] = useState<Record<string, GrantInput>>({})
@@ -17,16 +19,18 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut, onAccoun
   const [params] = useSearchParams()
   const allowed = canAccessAdmin(me)
   const showLeagues = params.get('tab') === 'leagues' || location.hash === '#leagues'
+  const showEscalations = params.get('tab') === 'escalations' || location.hash === '#escalations'
 
   useEffect(() => {
     if (!allowed) return
     let cancel = false
     ;(async () => {
-      const [users, leagueList] = await Promise.all([api.adminList(), api.getLeagues()])
+      const [users, leagueList, openEscalations] = await Promise.all([api.adminList(), api.getLeagues(), api.adminListEscalations('open')])
       const pairs = await Promise.all(leagueList.map(async league => [league.id, await api.getTeams(league.id)] as const))
       if (cancel) return
       const byLeague = Object.fromEntries(pairs)
       setLists(users)
+      setEscalations(openEscalations)
       setLeagues(leagueList)
       setTeamsByLeague(byLeague)
       setDrafts(Object.fromEntries(users.pending.map(user => [user.id, defaultApprove(user, leagueList, byLeague)])))
@@ -77,6 +81,24 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut, onAccoun
     if (updated.id === me.id) onChanged?.(updated)
   }
 
+  async function resolveEscalation(disputeId: string, action: 'approve' | 'reject') {
+    setError(null)
+    setResolvingId(disputeId)
+    try {
+      const resolved = await api.adminResolveEscalation(disputeId, action)
+      setEscalations(current => current.filter(item => item.id !== disputeId))
+      setMessage(
+        action === 'approve'
+          ? `Transferred ${resolved.team_name || resolved.team_id} claim to ${resolved.challenger_email}.`
+          : `Rejected escalation for ${resolved.team_name || resolved.team_id}.`,
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resolve escalation')
+    } finally {
+      setResolvingId(null)
+    }
+  }
+
   if (!allowed) {
     return (
       <Shell me={me} onSignOut={onSignOut} onAccountChange={onAccountChange}>
@@ -96,8 +118,16 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut, onAccoun
       <main>
         {message ? <p className="ok">{message}</p> : null}
         {showLeagues ? <LeaguesPanel api={api} leagues={leagues} ready={lists !== null} onLeagues={setLeagues} /> : null}
-        {!showLeagues && !lists ? <section className="card"><p className="note">Loading the queue…</p></section> : null}
-        {!showLeagues && lists ? <div id="users">
+        {showEscalations ? (
+          <EscalationsPanel
+            escalations={escalations}
+            ready={lists !== null}
+            resolvingId={resolvingId}
+            onResolve={resolveEscalation}
+          />
+        ) : null}
+        {!showLeagues && !showEscalations && !lists ? <section className="card"><p className="note">Loading the queue…</p></section> : null}
+        {!showLeagues && !showEscalations && lists ? <div id="users">
         {lists ? <section className="card">
           <div className="ch"><span className="ic" aria-hidden="true">📥</span><h2>Pending requests</h2></div>
           {lists.pending.length === 0 ? <p className="note">No pending requests.</p> : null}
@@ -457,4 +487,63 @@ function defaultApprove(user: Me, leagues: League[], teamsByLeague: Record<strin
     is_tagged: true,
     scope: 'team',
   }
+}
+
+
+function EscalationsPanel({
+  escalations,
+  ready,
+  resolvingId,
+  onResolve,
+}: {
+  escalations: AdminEscalation[]
+  ready: boolean
+  resolvingId: string | null
+  onResolve: (disputeId: string, action: 'approve' | 'reject') => Promise<void>
+}) {
+  return (
+    <section className="card" id="escalations">
+      <div className="ch">
+        <span className="ic" aria-hidden="true">⚠️</span>
+        <h2>Escalations</h2>
+      </div>
+      {!ready ? <p className="note">Loading escalations…</p> : null}
+      {ready && escalations.length === 0 ? <p className="note">No open claim escalations.</p> : null}
+      {escalations.map(item => (
+        <article className="grant escalation-card" key={item.id}>
+          <p className="who">
+            <b>{item.team_name || item.team_id}</b>
+            {item.league_name ? ` · ${item.league_name}` : ''}
+          </p>
+          <p>
+            CricClubs profile:{' '}
+            <a href={item.player_url} target="_blank" rel="noreferrer">
+              {item.player_name || item.cricclubs_player_id}
+            </a>
+          </p>
+          <p>Current holder: <span>{item.existing_holder_email}</span></p>
+          <p>Challenger: <span>{item.challenger_email}</span></p>
+          {item.note ? <p>Note: <span>{item.note}</span></p> : null}
+          <div className="claim-actions">
+            <button
+              type="button"
+              className="btn"
+              disabled={resolvingId === item.id}
+              onClick={() => { void onResolve(item.id, 'approve') }}
+            >
+              Approve transfer
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              disabled={resolvingId === item.id}
+              onClick={() => { void onResolve(item.id, 'reject') }}
+            >
+              Reject
+            </button>
+          </div>
+        </article>
+      ))}
+    </section>
+  )
 }

@@ -460,3 +460,198 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
   .fpl-onboard h1{font-size:40px}
   .fpl-actions .ghost{flex:1}
 }
+
+/* Cricket Requests sub-nav, inline Claim team link, and Admin Escalations */
+.nav-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-branch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-branch .nav-link {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-plus {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-plus:hover,
+.nav-plus:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-sub {
+  padding-left: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-sub-link {
+  font-size: 0.9rem;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.dock-claim-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.85;
+}
+
+.dock-claim-link:hover,
+.dock-claim-link:focus-visible {
+  opacity: 1;
+}
+
+.claim-card,
+.claim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.claim-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.claim-form,
+.claim-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.claim-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.claim-conflict {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(220, 68, 55, 0.35);
+  background: rgba(220, 68, 55, 0.06);
+}
+
+.claim-conflict-msg {
+  margin: 0;
+}
+
+.claim-notice {
+  margin: 0;
+}
+
+.claim-open-link {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.claim-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.claim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+}
+
+.claim-meta {
+  opacity: 0.8;
+  font-size: 0.9rem;
+}
+
+.claim-pill {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.18);
+  text-transform: capitalize;
+}
+
+.claim-pill.status-open {
+  background: rgba(217, 154, 43, 0.22);
+}
+
+.claim-pill.status-approved {
+  background: rgba(34, 153, 84, 0.22);
+}
+
+.claim-pill.status-rejected {
+  background: rgba(204, 51, 51, 0.22);
+}
+
+.escalation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.claim-form .field,
+.claim-conflict .field,
+.claim-form label,
+.claim-conflict label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.claim-form input,
+.claim-form select,
+.claim-form textarea,
+.claim-conflict input,
+.claim-conflict select,
+.claim-conflict textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.claim-form .hint,
+.claim-conflict .hint {
+  display: block;
+}
