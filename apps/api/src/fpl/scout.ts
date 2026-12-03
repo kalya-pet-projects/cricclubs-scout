@@ -3,8 +3,13 @@ import { FplHttpError, FplUnavailable, type FplClient } from './client.ts';
 export const SHIELD_EO = 50;
 export const THREAT_EO = 40;
 export const DIFFERENTIAL_OWNERSHIP = 25;
-export const SCOUT_COHORT = 20;
-export const STANDINGS_PAGE_CAP = 6;
+/**
+ * Workers allows 50 subrequests. Worst case is 4 standings pages + bootstrap,
+ * fixtures, and the entry + 15 cohort squads (picks and history) + the signed-in
+ * squad + one explicit rival outside that cohort = 41.
+ */
+export const SCOUT_COHORT = 15;
+export const STANDINGS_PAGE_CAP = 4;
 export const FIXTURE_HORIZON = 5;
 export const FDR_EVEN_DELTA = 0.2;
 
@@ -784,11 +789,20 @@ export async function fetchScoutReport(
 
   const cohort = selectCohort(unique, input.myTeamId);
   const eventId = bootstrap.currentEvent ?? bootstrap.nextEvent;
-  const squads = await Promise.all(cohort.map((row) => loadSquad(client, row.entry_id, eventId)));
-  const outsideSquad = input.authenticated && input.myTeamId != null && !inSlice && entry
-    ? await loadSquad(client, input.myTeamId, eventId)
+  const outsideEntryId = input.authenticated && input.myTeamId != null && !inSlice && entry ? input.myTeamId : null;
+  const rivalEntryId = input.rivalTeamId != null && !cohort.some((row) => row.entry_id === input.rivalTeamId)
+    ? input.rivalTeamId
     : null;
-  if (memberOutsideSlice && outsideSquad) squads.push(outsideSquad);
+  // The signed-in squad and the chosen rival are loaded before the cohort so a full page of squads cannot starve them.
+  const [outsideSquad, rivalSquad] = await Promise.all([
+    outsideEntryId != null ? loadSquad(client, outsideEntryId, eventId) : Promise.resolve(null),
+    rivalEntryId != null ? loadSquad(client, rivalEntryId, eventId) : Promise.resolve(null),
+  ]);
+  const squads = await Promise.all(cohort.map((row) => loadSquad(client, row.entry_id, eventId)));
+  if (rivalSquad && !squads.some((squad) => squad.entryId === rivalSquad.entryId)) squads.push(rivalSquad);
+  if (memberOutsideSlice && outsideSquad && !squads.some((squad) => squad.entryId === outsideSquad.entryId)) {
+    squads.push(outsideSquad);
+  }
   const players = new Map(bootstrap.players.map((player) => [player.id, player]));
   const rows = decorateStandings(unique, input.myTeamId, squads, players, eventId);
   if (entry && input.myTeamId != null && memberOutsideSlice && membership) {
@@ -811,7 +825,7 @@ export async function fetchScoutReport(
   });
   const myRow = input.myTeamId == null ? undefined : rows.find((row) => row.entry_id === input.myTeamId);
   const outsideRow = !myRow && entry && outsideSquad
-    ? outsideStanding(entry, outsideSquad, players, leaderPoints(rows), eventId)
+    ? outsideStanding(entry, outsideSquad, players, eventId)
     : null;
   const comparison = myRow && myRow.total_points != null
     ? comparisonFor(myRow, chooseRival(rows, myRow.entry_id, input.rivalTeamId), rows, squads, players, bootstrap.events, fixtures)
@@ -968,23 +982,16 @@ function rivalOutsideLeague(rows: readonly StandingRow[], myTeamId: number, requ
   return leader?.entry_id ?? null;
 }
 
-function leaderPoints(rows: readonly StandingRow[]): number {
-  const leader = [...rows].sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)[0];
-  return leader?.total_points ?? 0;
-}
-
 function outsideStanding(
   entry: ParsedEntry,
   squad: Squad,
   players: ReadonlyMap<number, PlayerMeta>,
-  leaderTotal: number,
   currentEvent: number | null,
 ): StandingRow {
   const known = squad.missing === true ? null : squad;
   const chips = known
     ? chipStatus(known.chips, known.activeChip, currentEvent)
     : { chips_used: [] as string[], chips_remaining: [] as string[] };
-  const total = entry.overallPoints ?? 0;
   return {
     entry_id: entry.id,
     team_name: entry.teamName || `Team ${entry.id}`,
@@ -992,8 +999,8 @@ function outsideStanding(
     rank: 0,
     last_rank: null,
     gw_points: entry.eventPoints ?? 0,
-    total_points: total,
-    gap_to_first: Math.max(0, leaderTotal - total),
+    total_points: entry.overallPoints ?? 0,
+    gap_to_first: null,
     cushion_over_second: 0,
     is_my_team: true,
     in_league: false,
@@ -1013,7 +1020,7 @@ function toMyTeam(row: StandingRow, inLeague: boolean): MyTeamSummary {
     rank: inLeague ? row.rank : null,
     total_points: row.total_points,
     gw_points: row.gw_points,
-    gap_to_first: row.gap_to_first,
+    gap_to_first: inLeague ? row.gap_to_first : null,
     captain_name: row.captain_name,
     active_chip: row.active_chip,
     chips_used: row.chips_used,

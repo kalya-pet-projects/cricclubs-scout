@@ -642,6 +642,8 @@ describe('FPL summary layout', () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles.css'), 'utf8')
     expect(css).toMatch(/\.fpl-summary\{[^}]*min-width:0[^}]*max-width:100%/)
     expect(css).toMatch(/\.fpl-metrics\{[^}]*min-width:0[^}]*max-width:100%/)
+    expect(css).toMatch(/\.fpl-metrics\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/)
+    expect(css).toMatch(/\.fpl-metrics\.is-pair\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
     expect(css).toMatch(/\.fpl-metric\{[^}]*min-width:0[^}]*max-width:100%/)
     expect(css).toMatch(/\.chips-remaining\{[^}]*min-width:0[^}]*max-width:100%/)
     expect(css).toMatch(/\.chip-slots\{[^}]*minmax\(0,1fr\)/)
@@ -850,9 +852,17 @@ describe('FPL team outside the mini-league', () => {
     expect(within(head).getByRole('button', { name: '+ Add Mini-League ID' })).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Team ID / Settings' })).toBeInTheDocument()
 
-    const rank = screen.getByText('Not in league').closest('.fpl-metric') as HTMLElement
+    const summary = screen.getByRole('region', { name: 'Mini-league summary' })
+    expect(within(summary).getByText('Current GW')).toBeInTheDocument()
+    expect(within(summary).getByText('GW 15')).toBeInTheDocument()
+    const rank = within(summary).getByText('Not in league').closest('.fpl-metric') as HTMLElement
     expect(rank).toHaveTextContent('—')
-    expect(screen.getByText('200')).toBeInTheDocument()
+    expect(within(summary).queryByText('Gap to #1')).not.toBeInTheDocument()
+    expect(within(summary).queryByText('Cushion over #2')).not.toBeInTheDocument()
+    expect(within(summary).queryByText('200')).not.toBeInTheDocument()
+    expect(summary.querySelector('.fpl-metrics')).toHaveClass('is-pair')
+    expect(summary.querySelector('.fpl-metrics')?.children).toHaveLength(2)
+    expect(within(summary).getByText('Chips Remaining')).toBeInTheDocument()
     const chips = document.querySelector('.chips-remaining') as HTMLElement
     expect(within(chips).getByText('Wildcard ×2')).toHaveClass('is-available')
     expect(within(chips).getByText('Free Hit')).toHaveClass('is-available')
@@ -864,10 +874,15 @@ describe('FPL team outside the mini-league', () => {
     expect(within(table).queryByText('Kalya19')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Rival Scout' }))
-    expect(screen.queryByText(/Add your FPL team id/)).not.toBeInTheDocument()
-    expect(screen.getByText('You trail by 200')).toBeInTheDocument()
-    expect(screen.getByText('Kalya19')).toBeInTheDocument()
-    expect(screen.getByText(/Kunal Ugale · Not in league/)).toBeInTheDocument()
+    const rivalPanel = document.getElementById('fpl-panel-rival') as HTMLElement
+    expect(within(rivalPanel).queryByText(/Add your FPL team id/)).not.toBeInTheDocument()
+    expect(within(rivalPanel).queryByText('Gap to #1')).not.toBeInTheDocument()
+    expect(within(rivalPanel).queryByText('#0')).not.toBeInTheDocument()
+    expect(within(rivalPanel).getByText('You trail by 200')).toBeInTheDocument()
+    expect(within(rivalPanel).getByText('Kalya19')).toBeInTheDocument()
+    expect(within(rivalPanel).getByText(/Kunal Ugale · Not in league/)).toBeInTheDocument()
+    expect(within(rivalPanel).getByText('Town XI')).toBeInTheDocument()
+    expect(within(rivalPanel).getByRole('button', { name: 'Shared core (1)' })).toBeInTheDocument()
     expect(screen.getAllByText('Salah').length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: 'My differentials' }).closest('section')).toHaveTextContent('Palmer')
     expect(screen.getByText('Your differentials have the easier run')).toBeInTheDocument()
@@ -884,6 +899,23 @@ describe('FPL team outside the mini-league', () => {
     expect(plan).toHaveTextContent('The gap to first is 200.')
     expect(plan).toHaveTextContent('Wildcard')
     expect(within(plan).getByText('Wildcard ×2')).toBeInTheDocument()
+  })
+
+  it('keeps Gap to #1 when the linked team is in the league', async () => {
+    const report = outsideReport()
+    report.my_team = report.my_team
+      ? { ...report.my_team, in_league: true, rank: 4120, gap_to_first: 482 }
+      : report.my_team
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={outsideApi(report)} />)
+
+    const summary = await screen.findByRole('region', { name: 'Mini-league summary' })
+    expect(within(summary).getByText('My Rank')).toBeInTheDocument()
+    expect(within(summary).getByText('#4,120')).toBeInTheDocument()
+    expect(within(summary).getByText('Gap to #1')).toBeInTheDocument()
+    expect(within(summary).getByText('482')).toBeInTheDocument()
+    expect(within(summary).queryByText('Not in league')).not.toBeInTheDocument()
+    expect(summary.querySelector('.fpl-metrics')).not.toHaveClass('is-pair')
+    expect(summary.querySelector('.fpl-metrics')?.children).toHaveLength(3)
   })
 
   it('does not ask a linked manager to add a team id when the rival scout is empty', async () => {
