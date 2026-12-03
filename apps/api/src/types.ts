@@ -94,12 +94,15 @@ export interface UserRecord {
   requested_name: string | null;
   requested_league: string | null;
   requested_team: string | null;
+  /** Optional FPL entry id from the access request. Null when the user left it blank. */
+  requested_fpl_team_id: number | null;
 }
 
 export interface RequestPatch {
   requested_name?: string | null;
   requested_league?: string | null;
   requested_team?: string | null;
+  requested_fpl_team_id?: number | null;
 }
 
 export interface UserIdentity {

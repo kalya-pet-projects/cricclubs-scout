@@ -33,6 +33,7 @@ export function user(partial: Partial<UserRecord> & Pick<UserRecord, 'id'>): Use
     requested_name: null,
     requested_league: null,
     requested_team: null,
+    requested_fpl_team_id: null,
     ...partial,
   };
 }

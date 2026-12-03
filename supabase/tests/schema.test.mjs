@@ -108,6 +108,10 @@ function logoSql() {
   return readRepo('migrations/20261202000004_team_logo_url.sql');
 }
 
+function requestedFplTeamSql() {
+  return readRepo('migrations/20261203000001_users_requested_fpl_team_id.sql');
+}
+
 function stripComments(sql) {
   return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
 }
@@ -215,6 +219,16 @@ test('team logo migration adds logo_url and leaves RLS and privileges alone', ()
   const normalized = norm(sql);
   assert.match(normalized, /alter table (public\.)?teams add column if not exists logo_url text/);
   assert.doesNotMatch(normalized, /policy|row level security|security definer|grant |revoke |execute/);
+});
+
+test('requested fpl team id migration is idempotent and positive', () => {
+  const sql = requestedFplTeamSql();
+  const normalized = norm(sql);
+  assert.match(normalized, /alter table (public\.)?users add column if not exists requested_fpl_team_id integer/);
+  assert.match(normalized, /users_requested_fpl_team_id_positive/);
+  assert.match(normalized, /check \(requested_fpl_team_id > 0\)/);
+  assert.match(normalized, /if not exists/);
+  assert.doesNotMatch(normalized, /policy|row level security|grant |revoke /);
 });
 
 test('every public table enables row level security and has a policy', () => {

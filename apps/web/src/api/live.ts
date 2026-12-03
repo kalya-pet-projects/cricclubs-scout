@@ -97,6 +97,7 @@ export function createLiveApi(options: LiveApiOptions = {}): Api {
           requested_name: body.requested_name ?? null,
           requested_league: body.requested_league ?? null,
           requested_team: body.requested_team ?? null,
+          requested_fpl_team_id: body.requested_fpl_team_id ?? null,
         }),
       }))
     },
@@ -200,6 +201,7 @@ export function normalizeMe(raw: unknown): Me {
     requested_name: nullableText(body.requested_name),
     requested_league: nullableText(body.requested_league),
     requested_team: nullableText(body.requested_team),
+    requested_fpl_team_id: nullableTeamId(body.requested_fpl_team_id),
     grants,
   }
 }
@@ -363,6 +365,16 @@ function logoUrl(value: unknown): string | null {
 function nullableText(value: unknown): string | null {
   if (value == null) return null
   return typeof value === 'string' ? value : null
+}
+
+function nullableTeamId(value: unknown): number | null {
+  if (value == null || value === '') return null
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 2_147_483_647) return value
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value.trim())) {
+    const parsed = Number(value.trim())
+    if (Number.isSafeInteger(parsed) && parsed <= 2_147_483_647) return parsed
+  }
+  return null
 }
 
 function stringList(value: unknown): string[] {

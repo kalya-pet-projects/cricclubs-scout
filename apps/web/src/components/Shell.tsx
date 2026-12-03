@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { canAccessAdmin } from '../lib/access'
 import { FANTASY_LEAGUES, SPORTS_LEAGUES, activeSport, navIsActive, sportDocumentTitle, type ActiveSport, type LeagueNavItem } from '../lib/sports'
+import { PendingBanner } from '../pages/PendingPage'
 import { AppFooter, TrophyMark, Wordmark } from './brand'
 
 const RAIL_KEY = 'cric-scout-rail'
@@ -29,11 +30,13 @@ function useDesktop(): boolean {
 export function Shell({
   me,
   onSignOut,
+  onAccountChange,
   picks,
   children,
 }: {
   me: Me | null
   onSignOut?: () => void
+  onAccountChange?: (me: Me) => void
   picks?: ReactNode
   children: ReactNode
 }) {
@@ -199,6 +202,7 @@ export function Shell({
         </div>
       </aside>
       <div className="shell-main">
+        {me?.status === 'pending' ? <PendingBanner me={me} onSaved={onAccountChange} /> : null}
         <div className={`sticky${picks ? ' has-picks' : ''}`} id="bar">
           <div className="bar-top">
             <button

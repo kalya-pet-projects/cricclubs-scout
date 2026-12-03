@@ -295,6 +295,20 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .nav-text{min-width:0;line-height:1.25}
 .soon-pill{margin-left:auto;flex:none;font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#d9ffc2;background:#7ce81a1f;border:1px solid #7ce81a55;border-radius:999px;padding:2px 7px;line-height:1.5}
 .nav-link.on .soon-pill,.nav-link[aria-current="page"] .soon-pill{color:#1b1300;background:#fff6;border-color:#1b130066}
+.pending-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px 12px;background:#1b1300;border-bottom:1px solid #ffc83d55;color:#ffe7a3}
+.pending-banner p{margin:0;flex:1 1 220px;min-width:0;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.pending-banner .pending-actions{display:flex;flex-wrap:wrap;gap:8px;flex:0 1 auto;min-width:0}
+.pending-banner .btn,.pending-banner .ghost{height:34px;padding:0 12px;white-space:nowrap}
+.pending-banner .ghost{color:#ffe7a3;border-color:#ffc83d66}
+.pending-note{flex-basis:100%}
+.pending-back{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:16px;box-sizing:border-box;background:rgba(4,10,8,.72);overflow:auto}
+.pending-dialog{position:relative;width:min(480px,100%);max-width:100%;max-height:min(86dvh,760px);overflow:auto;box-sizing:border-box;margin:0;background:#102019;box-shadow:0 24px 60px #000a;animation:none;opacity:1;transform:none}
+.pending-dialog h2{margin:0 0 8px;padding-right:36px;font:28px/1 var(--disp);letter-spacing:.4px}
+.pending-dialog .stack,.pending-dialog label,.pending-dialog input{min-width:0;max-width:100%}
+.pending-dialog input{width:100%}
+.pending-dialog .msg{margin:8px 0 0}
+.pending-x{position:absolute;top:8px;right:8px;z-index:1;display:grid;place-items:center;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:8px;background:transparent;color:#9fb5a8;font:400 22px/1 var(--body);cursor:pointer}
+.pending-x:hover{color:#eef5f0}
 .plain-page{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
 .plain-page>main{flex:1 0 auto}
 .plain-page>.app-foot{margin-top:0}

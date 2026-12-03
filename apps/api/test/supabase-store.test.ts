@@ -17,7 +17,7 @@ interface Harness {
 }
 
 const USER_COLUMNS =
-  'id,email,status,role,membership_version,requested_name,requested_league,requested_team,created_at,updated_at';
+  'id,email,status,role,membership_version,requested_name,requested_league,requested_team,requested_fpl_team_id,created_at,updated_at';
 const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,granted_at';
 const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
 const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
@@ -40,6 +40,7 @@ const ALLOWED_COLUMNS = new Set([
   'requested_name',
   'requested_league',
   'requested_team',
+  'requested_fpl_team_id',
   'created_at',
   'updated_at',
   'user_id',
@@ -422,6 +423,7 @@ test('updatePendingRequest writes requested columns on users and inserts a missi
       requested_name: 'Kunal',
       requested_league: 'srca',
       requested_team: 'Goodfellas',
+      requested_fpl_team_id: null,
     },
   ]);
   assert.equal(state.db.users?.[0]?.membership_version, 2);
@@ -455,6 +457,7 @@ test('updatePendingRequest writes requested columns on users and inserts a missi
     requested_name: 'Ada',
     requested_league: null,
     requested_team: null,
+    requested_fpl_team_id: null,
   });
 
   const fallback = harness({ users: [], admin_grants: [] });

@@ -25,6 +25,8 @@ describe('admin portal gating', () => {
     expect(await screen.findByRole('heading', { name: 'Pending requests' })).toBeInTheDocument()
     expect(screen.getByText('kakashi@example.com')).toBeInTheDocument()
     expect(screen.getByText('Kakashi')).toBeInTheDocument()
+    expect(screen.getByText(/FPL Team ID/)).toBeInTheDocument()
+    expect(screen.getByText('6981430')).toBeInTheDocument()
     expect(screen.getAllByText('DDCL').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Bay Area Falcons').length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: 'Approve & Tag' }).length).toBeGreaterThan(0)

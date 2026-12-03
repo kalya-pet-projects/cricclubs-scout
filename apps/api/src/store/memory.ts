@@ -120,6 +120,7 @@ export class InMemoryStore implements AppStore {
     if (patch.requested_name !== undefined) user.requested_name = patch.requested_name;
     if (patch.requested_league !== undefined) user.requested_league = patch.requested_league;
     if (patch.requested_team !== undefined) user.requested_team = patch.requested_team;
+    if (patch.requested_fpl_team_id !== undefined) user.requested_fpl_team_id = patch.requested_fpl_team_id;
     return clone(user);
   }
 
@@ -190,6 +191,7 @@ function blankUser(id: string, identity?: UserIdentity): UserRecord {
     requested_name: null,
     requested_league: null,
     requested_team: null,
+    requested_fpl_team_id: null,
   };
 }
 

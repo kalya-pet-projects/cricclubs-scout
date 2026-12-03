@@ -20,7 +20,10 @@ const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const CORS_ALLOW_HEADERS = ['Authorization', 'Content-Type', 'If-None-Match'];
 const CORS_EXPOSE_HEADERS = ['ETag'];
 
-const REQUEST_FIELDS = ['requested_name', 'requested_league', 'requested_team'] as const;
+const REQUEST_TEXT_FIELDS = ['requested_name', 'requested_league', 'requested_team'] as const;
+const REQUEST_FIELDS = [...REQUEST_TEXT_FIELDS, 'requested_fpl_team_id'] as const;
+/** Postgres integer, matching user_fpl_profiles.fpl_team_id. */
+const MAX_FPL_TEAM_ID = 2_147_483_647;
 const FORBIDDEN_REQUEST_FIELDS = [
   'status',
   'role',
@@ -97,6 +100,7 @@ export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
         body.requested_name = user?.requested_name ?? null;
         body.requested_league = user?.requested_league ?? null;
         body.requested_team = user?.requested_team ?? null;
+        body.requested_fpl_team_id = user?.requested_fpl_team_id ?? null;
       } catch (err) {
         return storeFailure(c, err);
       }
@@ -138,6 +142,7 @@ export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
         requested_name: user.requested_name,
         requested_league: user.requested_league,
         requested_team: user.requested_team,
+        requested_fpl_team_id: user.requested_fpl_team_id,
       });
     } catch (err) {
       return storeFailure(c, err);
@@ -186,7 +191,7 @@ export function createApp(deps?: AppDeps & { fpl?: FplClient }): Hono<AppEnv> {
       const store = c.get('store');
       const team = await store.getTeam(c.req.param('teamId'));
       if (!team) return jsonError(c, 404, 'not_found');
-      const claims = c.get('claims');
+      const claims = publicViewer(c.get('claims'));
       const granted = claims ? resolveTeamView(claims, team.id, team.league_id, c.req.query('view')) : null;
       const view: DossierView = granted ?? 'anonymous';
       const storedView: TeamView = view === 'anonymous' ? 'opponent' : view;
@@ -358,14 +363,23 @@ function isPublicRead(c: AppContext): boolean {
   return false;
 }
 
-/** Anonymous callers pass. Pending and revoked callers stay blocked. */
+/**
+ * Anonymous and pending callers pass. Pending reads are the public view:
+ * `publicViewer` drops their claims before any team or dossier annotation.
+ * Revoked callers stay blocked on every read.
+ */
 function readGate(c: AppContext): Response | null {
   const claims = c.get('claims');
-  if (!claims) return null;
-  const blocked = accountBlock(claims);
-  if (blocked) return jsonError(c, 403, blocked);
+  if (!claims || claims.app_status === 'pending') return null;
+  if (claims.app_status === 'revoked') return jsonError(c, 403, 'account_revoked');
   if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
   return null;
+}
+
+/** Approved callers keep their grants. Pending callers are treated as signed-out. */
+function publicViewer(claims: AccessClaims | undefined): AccessClaims | undefined {
+  if (!claims || claims.app_status !== 'approved') return undefined;
+  return claims;
 }
 
 function approved(c: AppContext): AccessClaims | Response {
@@ -391,19 +405,20 @@ function accountBlock(claims: AccessClaims): 'account_pending' | 'account_revoke
 }
 
 function annotateTeam(claims: AccessClaims | undefined, team: TeamRecord): AnnotatedTeam {
+  const viewer = publicViewer(claims);
   const base = {
     id: team.id,
     name: team.name,
     logo: team.logo,
     league_id: team.league_id,
   };
-  if (!claims) return { ...base, view: 'anonymous', is_tagged: false };
-  const view = resolveTeamView(claims, team.id, team.league_id, null);
+  if (!viewer) return { ...base, view: 'anonymous', is_tagged: false };
+  const view = resolveTeamView(viewer, team.id, team.league_id, null);
   if (!view) return { ...base, view: 'anonymous', is_tagged: false };
   return {
     ...base,
     view,
-    is_tagged: isTagged(claims, team.id),
+    is_tagged: isTagged(viewer, team.id),
   };
 }
 
@@ -418,6 +433,7 @@ function publicUser(user: UserRecord) {
     requested_name: user.requested_name,
     requested_league: user.requested_league,
     requested_team: user.requested_team,
+    requested_fpl_team_id: user.requested_fpl_team_id,
   };
 }
 
@@ -425,10 +441,33 @@ function readRequestPatch(body: Record<string, unknown>): RequestPatch {
   const present = REQUEST_FIELDS.filter((field) => Object.hasOwn(body, field));
   if (present.length === 0) throw new InputError('empty_request');
   const patch: RequestPatch = {};
-  for (const field of present) {
+  for (const field of REQUEST_TEXT_FIELDS) {
+    if (!Object.hasOwn(body, field)) continue;
     patch[field] = readRequestText(body[field], field);
   }
+  if (Object.hasOwn(body, 'requested_fpl_team_id')) {
+    patch.requested_fpl_team_id = readRequestTeamId(body.requested_fpl_team_id);
+  }
   return patch;
+}
+
+function readRequestTeamId(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) return null;
+    if (!/^[1-9]\d*$/.test(trimmed)) throw new InputError('invalid_field', ['requested_fpl_team_id']);
+    return boundedTeamId(Number(trimmed));
+  }
+  if (typeof value === 'number') return boundedTeamId(value);
+  throw new InputError('invalid_field', ['requested_fpl_team_id']);
+}
+
+function boundedTeamId(value: number): number {
+  if (!Number.isInteger(value) || value <= 0 || value > MAX_FPL_TEAM_ID) {
+    throw new InputError('invalid_field', ['requested_fpl_team_id']);
+  }
+  return value;
 }
 
 function readRequestText(value: unknown, field: string): string | null {

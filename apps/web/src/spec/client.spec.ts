@@ -57,7 +57,7 @@ describe('live API client', () => {
     expect(urls).toContain('POST http://localhost:8787/api/admin/users/user-1/revoke')
     expect(seen.every(call => call.auth === 'Bearer token-1')).toBe(true)
     expect(seen.some(call => /both/i.test(call.url))).toBe(false)
-    expect(seen[1]?.body).toBe('{"requested_name":"Ada","requested_league":"DDCL","requested_team":"Falcons"}')
+    expect(seen[1]?.body).toBe('{"requested_name":"Ada","requested_league":"DDCL","requested_team":"Falcons","requested_fpl_team_id":null}')
     const revoke = seen.find(call => call.url.endsWith('/revoke'))
     expect(revoke?.body ?? null).toBeNull()
   })
@@ -90,7 +90,7 @@ describe('live API client', () => {
       if (url.endsWith('/api/admin/users')) {
         return json({
           users: [
-            { id: 'pending-1', status: 'pending', role: 'player', grants: [], tagged_team_ids: [], requested_name: 'Kakashi', requested_league: 'DDCL', requested_team: 'Bay Area Falcons' },
+            { id: 'pending-1', status: 'pending', role: 'player', grants: [], tagged_team_ids: [], requested_name: 'Kakashi', requested_league: 'DDCL', requested_team: 'Bay Area Falcons', requested_fpl_team_id: 6981430 },
             { id: 'admin-1', status: 'approved', role: 'admin', grants: [{ league: 'lg-ddcl', team: 'falcons', scope: 'league', is_tagged: false }], tagged_team_ids: [], requested_name: null, requested_league: null, requested_team: null },
             { id: 'revoked-1', status: 'revoked', role: 'player', grants: [], tagged_team_ids: [], requested_name: null, requested_league: null, requested_team: null },
           ],
@@ -145,6 +145,7 @@ describe('live API client', () => {
     const queue = await api.adminList()
     expect(queue.pending.map(user => user.id)).toEqual(['pending-1'])
     expect(queue.pending[0]?.requested_name).toBe('Kakashi')
+    expect(queue.pending[0]?.requested_fpl_team_id).toBe(6981430)
     expect(queue.active.map(user => user.id)).toEqual(['admin-1'])
     expect(queue.active[0]?.grants[0]).toMatchObject({ league_id: 'lg-ddcl', scope: 'league', is_tagged: false })
 

@@ -24,6 +24,7 @@ export interface Me {
   requested_name: string | null
   requested_league: string | null
   requested_team: string | null
+  requested_fpl_team_id: number | null
   grants: Grant[]
 }
 
@@ -31,6 +32,7 @@ export interface RequestBody {
   requested_name?: string | null
   requested_league?: string | null
   requested_team?: string | null
+  requested_fpl_team_id?: number | null
 }
 
 export interface PeriodOption {
