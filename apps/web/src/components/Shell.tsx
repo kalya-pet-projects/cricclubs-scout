@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { canAccessAdmin } from '../lib/access'
-import { FANTASY_LEAGUES, SPORTS_LEAGUES, type LeagueNavItem } from '../lib/sports'
+import { FANTASY_LEAGUES, SPORTS_LEAGUES, navIsActive, type LeagueNavItem } from '../lib/sports'
 import { AppFooter, TrophyMark, Wordmark } from './brand'
 import { Brand } from './ui'
 
@@ -133,14 +133,14 @@ export function Shell({
               <span className="nav-text">Sports Leagues</span>
               <span className="chev" aria-hidden="true">{sportsOpen ? '▾' : '▸'}</span>
             </button>
-            {showSports ? <div className="side-items">{SPORTS_LEAGUES.map(item => sportLink(item, sportOn(item, onAdmin, location.pathname), dismiss))}</div> : null}
+            {showSports ? <div className="side-items">{SPORTS_LEAGUES.map(item => sportLink(item, navIsActive(item, location.pathname, onAdmin), dismiss))}</div> : null}
           </section>
           <section className="side-group" aria-label="Fantasy Leagues">
             <button type="button" className="side-toggle" aria-expanded={fantasyOpen} onClick={() => setFantasyOpen(open => !open)}>
               <span className="nav-text">Fantasy Leagues</span>
               <span className="chev" aria-hidden="true">{fantasyOpen ? '▾' : '▸'}</span>
             </button>
-            {showFantasy ? <div className="side-items">{FANTASY_LEAGUES.map(item => sportLink(item, sportOn(item, onAdmin, location.pathname), dismiss))}</div> : null}
+            {showFantasy ? <div className="side-items">{FANTASY_LEAGUES.map(item => sportLink(item, navIsActive(item, location.pathname, onAdmin), dismiss))}</div> : null}
           </section>
           {admin ? (
             <>
@@ -210,11 +210,6 @@ export function Shell({
       </div>
     </div>
   )
-}
-
-function sportOn(item: LeagueNavItem, onAdmin: boolean, pathname: string): boolean {
-  if (onAdmin) return false
-  return pathname === item.href
 }
 
 function sportLink(item: LeagueNavItem, on: boolean, onNavigate: () => void) {

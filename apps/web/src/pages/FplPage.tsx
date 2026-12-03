@@ -1,0 +1,532 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { fplApi, type FplApi, type FplDiscoveredLeague, type FplProfileResponse, type ScoutReport, type StandingRow } from '../api/fpl'
+import type { Me } from '../api/types'
+import { FplReport, type FplTab } from '../components/FplReport'
+import { Shell } from '../components/Shell'
+import {
+  FPL_LEAGUE_KEY,
+  defaultLeagueId,
+  defaultRivalId,
+  fplErrorMessage,
+  initialLeagueId,
+  leagueLabel,
+  parsePositiveInt,
+  rivalLabel,
+  uniquePins,
+} from '../lib/fpl'
+
+export function FplPage({
+  me,
+  onSignOut,
+  api = fplApi,
+}: {
+  me: Me | null
+  onSignOut?: () => void
+  api?: FplApi
+}) {
+  const [profile, setProfile] = useState<FplProfileResponse | null>(null)
+  const [profileLoading, setProfileLoading] = useState(me != null)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const [leagueId, setLeagueId] = useState<number | null>(null)
+  const [report, setReport] = useState<ScoutReport | null>(null)
+  const [reportLoading, setReportLoading] = useState(false)
+  const [reportError, setReportError] = useState<string | null>(null)
+  const [rivalId, setRivalId] = useState<number | null>(null)
+  const [rivalExplicit, setRivalExplicit] = useState(false)
+  const [tab, setTab] = useState<FplTab>('overview')
+  const [panel, setPanel] = useState<'add' | 'settings' | null>(null)
+  const [guestLeague, setGuestLeague] = useState<number | null>(null)
+  const [guestTeamId, setGuestTeamId] = useState<number | null>(null)
+  const [previewLeagues, setPreviewLeagues] = useState<FplDiscoveredLeague[]>([])
+  const scoutSeq = useRef(0)
+  const signedIn = me != null
+  const activeLeague = signedIn ? leagueId : guestLeague
+  const profileTeamId = profile?.profile?.fpl_team_id ?? null
+
+  useEffect(() => {
+    if (!signedIn) return
+    let cancel = false
+    setProfileLoading(true)
+    api.getProfile().then(next => {
+      if (cancel) return
+      setProfile(next)
+      setLeagueId(current => current ?? initialLeagueId(next))
+      setProfileError(null)
+    }).catch(err => {
+      if (cancel) return
+      setProfileError(fplErrorMessage(err))
+    }).finally(() => {
+      if (!cancel) setProfileLoading(false)
+    })
+    return () => { cancel = true }
+  }, [api, signedIn])
+
+  useEffect(() => {
+    if (activeLeague == null) return
+    const token = ++scoutSeq.current
+    let cancel = false
+    setReportLoading(true)
+    setReportError(null)
+    const query: { myTeamId?: number; rivalTeamId?: number } = {}
+    if (!signedIn && guestTeamId != null) query.myTeamId = guestTeamId
+    if (rivalExplicit && rivalId != null) query.rivalTeamId = rivalId
+    api.getScout(activeLeague, query).then(next => {
+      if (cancel || token !== scoutSeq.current) return
+      setReport(next)
+      setPreviewLeagues(current => current.map(league => (
+        league.id === next.league.id ? { ...league, name: next.league.name } : league
+      )))
+      setReportLoading(false)
+    }).catch(err => {
+      if (cancel || token !== scoutSeq.current) return
+      setReportError(fplErrorMessage(err))
+      setReportLoading(false)
+    })
+    return () => { cancel = true }
+  }, [api, activeLeague, guestTeamId, rivalExplicit, rivalId, signedIn, profileTeamId])
+
+  const leagues = signedIn ? (profile?.discovered_leagues ?? []) : previewLeagues
+  const linked = Boolean(profile?.linked && profile.profile)
+  const mine = report?.standings.find(row => row.is_my_team)
+  const selectedRival = rivalExplicit && rivalId != null
+    ? rivalId
+    : (report?.rival_comparison?.rival_team.entry_id ?? (report ? defaultRivalId(report.standings) : null))
+  const showBar = linked || (!signedIn && guestLeague != null)
+
+  function rememberLeague(id: number) {
+    setRivalExplicit(false)
+    setRivalId(null)
+    if (id !== leagueId) {
+      setReport(null)
+      setReportLoading(true)
+    }
+    setLeagueId(id)
+    sessionStorage.setItem(FPL_LEAGUE_KEY, String(id))
+  }
+
+  function chooseLeague(id: number) {
+    if (signedIn) {
+      rememberLeague(id)
+      return
+    }
+    setRivalExplicit(false)
+    setRivalId(null)
+    if (id !== guestLeague) {
+      setReport(null)
+      setReportLoading(true)
+    }
+    setGuestLeague(id)
+  }
+
+  function chooseRival(id: number) {
+    setTab('rival')
+    setRivalExplicit(true)
+    setRivalId(id)
+  }
+
+  async function linkTeam(teamId: number) {
+    const next = await api.putProfile({ fpl_team_id: teamId })
+    setProfile(next)
+    setProfileError(null)
+    const nextLeague = initialLeagueId(next)
+    if (nextLeague != null) rememberLeague(nextLeague)
+  }
+
+  async function addLeague(id: number) {
+    if (!signedIn || !profile?.profile) {
+      setPreviewLeagues(current => (
+        current.some(league => league.id === id)
+          ? current
+          : [...current, { id, name: null, entry_rank: null, entry_last_rank: null, pinned: false }]
+      ))
+      setRivalExplicit(false)
+      setRivalId(null)
+      if (id !== guestLeague) setReport(null)
+      setGuestLeague(id)
+      setPanel(null)
+      return
+    }
+    if (profile.profile.pinned_league_ids.includes(id)) {
+      rememberLeague(id)
+      setPanel(null)
+      return
+    }
+    const next = await api.putProfile({
+      fpl_team_id: profile.profile.fpl_team_id,
+      pinned_league_ids: uniquePins([...profile.profile.pinned_league_ids, id]),
+    })
+    setProfile(next)
+    rememberLeague(id)
+    setPanel(null)
+  }
+
+  async function saveSettings(teamId: number | null, pins: number[]) {
+    if (!signedIn || !profile?.profile) {
+      setGuestTeamId(teamId)
+      setRivalExplicit(false)
+      setRivalId(null)
+      setPanel(null)
+      return
+    }
+    if (teamId == null) return
+    const next = await api.putProfile({ fpl_team_id: teamId, pinned_league_ids: uniquePins(pins) })
+    setProfile(next)
+    const ids = next.discovered_leagues.map(league => league.id)
+    const resolved = leagueId != null && ids.includes(leagueId) ? leagueId : defaultLeagueId(next)
+    if (resolved !== leagueId) setReport(null)
+    setLeagueId(resolved)
+    setRivalExplicit(false)
+    setRivalId(null)
+    setPanel(null)
+  }
+
+  const picks = showBar ? (
+    <FplPicks
+      leagues={leagues}
+      leagueId={activeLeague}
+      standings={report?.standings ?? []}
+      mine={mine}
+      rivalId={selectedRival}
+      onLeague={chooseLeague}
+      onRival={chooseRival}
+      panel={panel}
+      onPanel={next => setPanel(current => current === next ? null : next)}
+    />
+  ) : null
+
+  const guestPrompt = !signedIn && guestLeague == null
+  const linkPrompt = signedIn && !profileLoading && !profileError && !linked
+
+  return (
+    <Shell me={me} onSignOut={onSignOut} picks={picks}>
+      {profileError ? <div className="msg" role="alert">{profileError}</div> : null}
+      {reportError ? <div className="msg" role="alert">{reportError}</div> : null}
+      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} /> : null}
+      {panel === 'settings' ? (
+        <SettingsForm
+          key={`${profileTeamId ?? 'guest'}-${guestTeamId ?? 'none'}`}
+          profile={profile}
+          guest={!signedIn}
+          guestTeamId={guestTeamId}
+          onSave={saveSettings}
+        />
+      ) : null}
+      {!signedIn ? <GuestSignIn /> : null}
+      {signedIn && profileLoading ? <Loading label="Loading your FPL profile" /> : null}
+      {linkPrompt ? <LinkTeamForm onSave={linkTeam} /> : null}
+      {guestPrompt ? <GuestPreviewForm onPreview={(league, team) => {
+        setPreviewLeagues([{ id: league, name: null, entry_rank: null, entry_last_rank: null, pinned: false }])
+        setGuestTeamId(team)
+        setGuestLeague(league)
+        setRivalExplicit(false)
+        setRivalId(null)
+      }} /> : null}
+      {linked && !profileLoading && activeLeague == null ? (
+        <main>
+          <section className="card fpl-onboard">
+            <h1>Pin a <span>mini-league</span></h1>
+            <p className="hint">Add a mini-league id to load standings.</p>
+          </section>
+        </main>
+      ) : null}
+      {activeLeague != null && reportLoading && !report ? <Loading label="Loading the mini-league" /> : null}
+      {report ? (
+        <FplReport
+          report={report}
+          tab={tab}
+          refreshing={reportLoading}
+          onTab={setTab}
+          onScoutRival={chooseRival}
+        />
+      ) : null}
+    </Shell>
+  )
+}
+
+function FplPicks({
+  leagues,
+  leagueId,
+  standings,
+  mine,
+  rivalId,
+  panel,
+  onLeague,
+  onRival,
+  onPanel,
+}: {
+  leagues: readonly FplDiscoveredLeague[]
+  leagueId: number | null
+  standings: readonly StandingRow[]
+  mine: StandingRow | undefined
+  rivalId: number | null
+  panel: 'add' | 'settings' | null
+  onLeague: (id: number) => void
+  onRival: (id: number) => void
+  onPanel: (panel: 'add' | 'settings') => void
+}) {
+  const rivals = standings.filter(row => !row.is_my_team).sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id)
+  return (
+    <div className="fpl-picks">
+      <div className="pick-field">
+        <label className="pick-k" htmlFor="fpl-league">Mini-league</label>
+        <select
+          id="fpl-league"
+          value={leagueId ?? ''}
+          onChange={event => {
+            const id = parsePositiveInt(event.target.value)
+            if (id != null) onLeague(id)
+          }}
+        >
+          {leagues.map(league => <option key={league.id} value={league.id}>{leagueLabel(league)}</option>)}
+        </select>
+      </div>
+      <div className="pick-field">
+        <div className="fpl-kicker">
+          <label className="pick-k" htmlFor="fpl-rival">Manager / Rival</label>
+          <span className="my-pill">My Team</span>
+        </div>
+        <div className="fpl-myline">
+          <span>{mine ? `${mine.team_name} · #${mine.rank} ${mine.manager_name}` : 'Not in this mini-league'}</span>
+        </div>
+        <select
+          id="fpl-rival"
+          value={rivalId ?? ''}
+          disabled={rivals.length === 0}
+          onChange={event => {
+            const id = parsePositiveInt(event.target.value)
+            if (id != null) onRival(id)
+          }}
+        >
+          {mine ? <option value={mine.entry_id} disabled>{`My Team · ${mine.team_name}`}</option> : null}
+          {rivals.map(row => <option key={row.entry_id} value={row.entry_id}>{rivalLabel(row)}</option>)}
+        </select>
+      </div>
+      <div className="fpl-actions">
+        <button type="button" className="ghost" aria-expanded={panel === 'add'} onClick={() => onPanel('add')}>
+          + Add Mini-League ID
+        </button>
+        <button type="button" className="ghost" aria-expanded={panel === 'settings'} onClick={() => onPanel('settings')}>
+          Team ID / Settings
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function LinkTeamForm({ onSave }: { onSave: (teamId: number) => Promise<void> }) {
+  return (
+    <main>
+      <IdForm
+        title={<>Link your <span>FPL team</span></>}
+        lede="Find it in the URL on fantasy.premierleague.com/entry/<ID>/event/..."
+        fieldLabel="FPL Team ID"
+        fieldId="fpl-team-id"
+        submitLabel="Save team"
+        onSubmit={onSave}
+      />
+    </main>
+  )
+}
+
+function GuestPreviewForm({ onPreview }: { onPreview: (leagueId: number, teamId: number | null) => void }) {
+  const [league, setLeague] = useState('')
+  const [team, setTeam] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const leagueId = parsePositiveInt(league)
+    if (leagueId == null) {
+      setError('Enter a valid mini-league id.')
+      return
+    }
+    const trimmed = team.trim()
+    if (trimmed === '') {
+      setError(null)
+      onPreview(leagueId, null)
+      return
+    }
+    const teamId = parsePositiveInt(trimmed)
+    if (teamId == null) {
+      setError('Enter a valid FPL team id.')
+      return
+    }
+    setError(null)
+    onPreview(leagueId, teamId)
+  }
+
+  return (
+    <main>
+      <form className="card fpl-onboard" onSubmit={submit}>
+        <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
+        <h1>Preview a <span>mini-league</span></h1>
+        <p className="hint">Public mini-league standings load without an account. A team id personalises the rival scout.</p>
+        <label htmlFor="guest-league">Mini-league ID</label>
+        <input id="guest-league" inputMode="numeric" autoComplete="off" value={league} onChange={event => setLeague(event.target.value)} />
+        <label htmlFor="guest-team">Team ID</label>
+        <input id="guest-team" inputMode="numeric" autoComplete="off" placeholder="Optional" value={team} onChange={event => setTeam(event.target.value)} />
+        {error ? <div className="msg" role="alert">{error}</div> : null}
+        <button className="btn" type="submit">Preview mini-league</button>
+      </form>
+    </main>
+  )
+}
+
+function GuestSignIn() {
+  return (
+    <p className="hint fpl-signin">
+      Sign in to save your team and pinned leagues. <Link to="/signin">Sign in</Link>
+    </p>
+  )
+}
+
+function AddLeagueForm({ guest, onAdd }: { guest: boolean; onAdd: (id: number) => Promise<void> }) {
+  return (
+    <div className="fpl-sheet">
+      <IdForm
+        title={guest ? 'Preview another mini-league' : 'Add a mini-league'}
+        lede={guest ? 'Sign in to pin this league to your account.' : 'The id is pinned to your FPL profile.'}
+        fieldLabel="Mini-league ID"
+        fieldId="add-league-id"
+        submitLabel="Add mini-league"
+        onSubmit={onAdd}
+      />
+    </div>
+  )
+}
+
+function SettingsForm({
+  profile,
+  guest,
+  guestTeamId,
+  onSave,
+}: {
+  profile: FplProfileResponse | null
+  guest: boolean
+  guestTeamId: number | null
+  onSave: (teamId: number | null, pins: number[]) => Promise<void>
+}) {
+  const starting = profile?.profile?.fpl_team_id ?? guestTeamId
+  const [team, setTeam] = useState(starting ? String(starting) : '')
+  const [pins, setPins] = useState<number[]>(() => profile?.profile ? [...profile.profile.pinned_league_ids] : [])
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const leagues = profile?.discovered_leagues ?? []
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const trimmed = team.trim()
+    const teamId = trimmed === '' ? null : parsePositiveInt(trimmed)
+    if (trimmed !== '' && teamId == null) {
+      setError('Enter a valid FPL team id.')
+      return
+    }
+    if (!guest && teamId == null) {
+      setError('Enter a valid FPL team id.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await onSave(teamId, pins)
+    } catch (err) {
+      setError(fplErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggle(id: number) {
+    setPins(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
+  }
+
+  return (
+    <div className="fpl-sheet">
+      <form className="card fpl-onboard" onSubmit={submit}>
+        <h2>Team ID / Settings</h2>
+        <label htmlFor="settings-team">FPL Team ID</label>
+        <input id="settings-team" inputMode="numeric" autoComplete="off" value={team} onChange={event => setTeam(event.target.value)} />
+        {guest ? null : (
+          <fieldset className="fpl-pins">
+            <legend>Pinned mini-leagues</legend>
+            {leagues.length === 0 ? <p className="hint">No mini-leagues discovered yet.</p> : leagues.map(league => (
+              <label key={league.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={pins.includes(league.id)}
+                  onChange={() => toggle(league.id)}
+                />
+                {leagueLabel(league)}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {error ? <div className="msg" role="alert">{error}</div> : null}
+        <button className="btn" type="submit" disabled={busy}>Save settings</button>
+      </form>
+    </div>
+  )
+}
+
+function IdForm({
+  title,
+  lede,
+  fieldLabel,
+  fieldId,
+  submitLabel,
+  onSubmit,
+}: {
+  title: ReactNode
+  lede: string
+  fieldLabel: string
+  fieldId: string
+  submitLabel: string
+  onSubmit: (id: number) => Promise<void> | void
+}) {
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const id = parsePositiveInt(value)
+    if (id == null) {
+      setError(fieldId === 'fpl-team-id' ? 'Enter a valid FPL team id.' : 'Enter a valid mini-league id.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await onSubmit(id)
+    } catch (err) {
+      setError(fplErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="card fpl-onboard" onSubmit={submit}>
+      <p className="soon-kicker"><span className="my-pill">Premier League</span> Fantasy</p>
+      <h1>{title}</h1>
+      <p className="hint">{lede}</p>
+      <label htmlFor={fieldId}>{fieldLabel}</label>
+      <input id={fieldId} inputMode="numeric" autoComplete="off" value={value} onChange={event => setValue(event.target.value)} />
+      {error ? <div className="msg" role="alert">{error}</div> : null}
+      <button className="btn" type="submit" disabled={busy}>{submitLabel}</button>
+    </form>
+  )
+}
+
+function Loading({ label }: { label: string }) {
+  return (
+    <main>
+      <div className="prog">
+        <div className="pitch" aria-hidden="true"><div className="pball" /></div>
+        <b>{label}</b>
+      </div>
+    </main>
+  )
+}
+

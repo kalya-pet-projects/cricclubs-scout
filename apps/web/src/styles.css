@@ -293,3 +293,70 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
   .bar-top .trophy-mark{width:28px;height:28px}
   .foot-tag{font-size:10px;letter-spacing:.12em}
 }
+
+/* Premier League mini-league scouting */
+.fpl-main{max-width:880px}
+.fpl-sheet{max-width:880px;margin:0 auto;padding:12px 12px 0}
+.fpl-signin{max-width:880px;margin:10px auto 0;padding:0 16px}
+.fpl-signin a{color:#7ce81a;font-weight:800}
+.fpl-picks{display:flex;flex-wrap:wrap;gap:8px;width:100%;min-width:0;align-items:flex-end}
+.fpl-picks .pick-field{flex:1 1 220px}
+.fpl-kicker{display:flex;align-items:center;gap:6px;min-width:0}
+.fpl-myline{min-height:16px;color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fpl-actions{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}
+.fpl-actions .ghost{height:36px;padding:0 10px}
+.fpl-onboard h1{font:52px/.95 var(--disp);letter-spacing:.4px}
+.fpl-onboard h1 span{color:#7ce81a}
+.fpl-onboard h2{margin:0 0 8px;font:28px/1 var(--disp);letter-spacing:.4px;text-transform:none}
+.fpl-onboard label,.fpl-pins legend{display:block;margin:12px 0 4px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.fpl-onboard input,.card input[type="search"]{width:100%}
+.fpl-onboard .btn{margin-top:8px}
+.fpl-pins{margin:8px 0 0;padding:0;border:0}
+.fpl-pins .check{margin:8px 0}
+.kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+.fpl-dock-id{padding-bottom:8px}
+.fpl-team{display:flex;align-items:center;gap:6px;min-width:0}
+.fpl-team b,.fpl-jump{min-width:0}
+.fpl-manager{display:block;color:var(--mut);font-size:12px}
+.fpl-rank{font-variant-numeric:tabular-nums;font-weight:800}
+.rank-up{margin-left:4px;color:#2fd27a;font-size:11px;font-weight:800}
+.rank-down{margin-left:4px;color:var(--red);font-size:11px;font-weight:800}
+.fpl-jump{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:800;cursor:pointer;text-align:left}
+.fpl-jump:hover{color:#7ce81a}
+.fpl-mine td{background:#7ce81a12}
+.my-pill{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;background:#7ce81a;color:#07130e;font:800 10px var(--body);letter-spacing:.04em;text-transform:uppercase;vertical-align:1px}
+.chip-pill{display:inline-flex;align-items:center;height:20px;margin:2px 4px 2px 0;padding:0 7px;border-radius:999px;background:#7ce81a1f;color:#d9ffc2;border:1px solid #7ce81a55;font:800 10px var(--body);letter-spacing:.03em;white-space:nowrap}
+.fpl-pills{display:inline-flex;flex-wrap:wrap;gap:2px}
+.class-badge{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;font:800 10px var(--body);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.class-badge.threat{background:#ff4d5e22;color:#ff8a95}
+.class-badge.differential{background:#7ce81a22;color:#7ce81a;border:1px solid #7ce81a55}
+.class-badge.shield{background:#4cc3ff22;color:var(--sky)}
+.class-badge.neutral{background:#ffffff14;color:var(--mut)}
+.eo-hot{color:#7ce81a;font-weight:800}
+.fpl-impact{margin-left:6px;font-size:10px;font-weight:800;letter-spacing:.04em}
+.chip.on{background:#7ce81a;color:#07130e;border-color:transparent;font-weight:800}
+.fpl-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.fpl-vs{display:grid;gap:14px}
+.fpl-vs .k,.fpl-pick .k,.fpl-plan-chips .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+.fpl-side{font:32px/1 var(--disp);letter-spacing:.4px}
+.fpl-gap{font:28px/1.1 var(--disp);color:#7ce81a}
+.fpl-split{display:grid;gap:10px}
+.fpl-pick{padding:12px;border-radius:14px;background:var(--bg2);border:1px solid var(--line)}
+.fpl-pick b{display:block;margin:4px 0;font-size:18px}
+.fpl-pick.shield{border-top:3px solid #4cc3ff}
+.fpl-pick.sword{border-top:3px solid #7ce81a}
+.fpl-disclosure{width:100%;min-height:44px;padding:0;border:0;background:none;color:inherit;font:800 15px var(--body);text-align:left;cursor:pointer}
+.fpl-core{list-style:none;margin:8px 0 0;padding:0}
+.fpl-core li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.fpl-core span{color:var(--mut);font-size:12px}
+.fpl-plan-chips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.fpl-mark{padding:0 4px;border-radius:4px;background:#7ce81a22;color:#7ce81a}
+@media (min-width:720px){
+  .kpi-strip{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .fpl-split,.fpl-vs{grid-template-columns:1fr auto 1fr;align-items:center}
+  .fpl-split{grid-template-columns:1fr 1fr;align-items:start}
+}
+@media (max-width:720px){
+  .fpl-onboard h1{font-size:40px}
+  .fpl-actions .ghost{flex:1}
+}
