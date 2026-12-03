@@ -615,7 +615,15 @@ function resultRow(match) {
   };
 }
 
-function overview(matches) {
+function standingsForPeriod(team, period) {
+  // site/app.js standingsHTML(): last5 (and any non-season key) reads current.
+  const season = seasonForPeriod(team, period);
+  if (!season || !team.standings) return null;
+  const row = team.standings[season.name];
+  return row ? { ...row } : null;
+}
+
+function overview(matches, standings) {
   const record = wl(matches);
   const forfeits = matches.filter((match) => match.forfeit).length;
   const ties = matches.filter((match) => match.result_type === 'tie').length;
@@ -650,7 +658,8 @@ function overview(matches) {
     runs_scored: runs,
     wickets_lost: wickets,
     extras_conceded: extras,
-    form: matches.map(markOf)
+    form: matches.map(markOf),
+    standings: standings || null
   };
 }
 
@@ -754,7 +763,7 @@ function buildShared(team, period, matches, model, rankings) {
       .map((row) => ({ player_id: row.player_id, name: row.name, ...row.fielding }))
   };
   return {
-    overview: overview(matches),
+    overview: overview(matches, standingsForPeriod(team, period)),
     players,
     player_stats: stats,
     results: matches.map(resultRow),

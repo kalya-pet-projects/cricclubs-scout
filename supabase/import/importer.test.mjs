@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, renderSql, run, summarize } from './cli.mjs';
-import { counts, fingerprint, logoUrl, normalizeStore } from './normalize.mjs';
+import { counts, fingerprint, formatStandingsRow, logoUrl, matchStandingsName, normalizeStore, nrrText, ordinal } from './normalize.mjs';
 import { AREA_KEYS, buildSnapshots, snapshotFingerprint } from './snapshots.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -142,6 +142,165 @@ test('DDCL has 21 unique teams and Fall 2026 rankings stay official', () => {
   const naclSeasons = model.records.seasons.filter((row) => row.league_id === nacl.id);
   assert.ok(naclSeasons.every((row) => !/cup/i.test(row.name)));
   assert.ok(naclSeasons.length >= 1);
+});
+
+function snap(name, period, view = 'self', leagueSeason = period) {
+  const row = first.snapshots.find((item) => {
+    if (item.payload.team.name !== name || item.period !== period || item.view !== view) return false;
+    return first.snapshots.some((other) => other.team_id === item.team_id && other.period === leagueSeason);
+  });
+  assert.ok(row, `${name} ${period} ${view} ${leagueSeason}`);
+  return row;
+}
+
+test('standings text matches the prototype and aliases do not create teams', () => {
+  assert.equal(ordinal(1), '1st');
+  assert.equal(ordinal(2), '2nd');
+  assert.equal(ordinal(3), '3rd');
+  assert.equal(ordinal(11), '11th');
+  assert.equal(ordinal(12), '12th');
+  assert.equal(ordinal(13), '13th');
+  assert.equal(ordinal(21), '21st');
+  assert.equal(nrrText(1.425), '+1.425');
+  assert.equal(nrrText(-0.31), '-0.31');
+  assert.equal(nrrText(0), '0');
+  assert.equal(nrrText(null), '–');
+  assert.deepEqual(formatStandingsRow({
+    position: 1,
+    of: 8,
+    group: '',
+    played: 4,
+    won: 3,
+    lost: 1,
+    nr: 0,
+    points: 6,
+    nrr: null,
+    playoff: null
+  }, 'Series'), {
+    position: '1st of 8',
+    played: 4,
+    won: 3,
+    lost: 1,
+    nr: 0,
+    points: 6,
+    nrr: '–',
+    playoff: null,
+    playoff_muted: false,
+    series: 'Series'
+  });
+  assert.equal(formatStandingsRow({
+    position: 4,
+    of: 8,
+    group: 'Group A',
+    played: 1,
+    won: 1,
+    lost: 0,
+    nr: 0,
+    points: 2,
+    nrr: 0.5,
+    playoff: { text: 'Semi-finalist', muted: false }
+  }, 'Cup').playoff, 'Semi-finalist');
+
+  const chargers = { name: 'Deccan Chargers', aliases: new Set(['Deccan Chargers', 'Deccan CC']) };
+  const league = {
+    byExact: new Map([['Deccan Chargers', chargers]]),
+    byNorm: new Map([['deccan chargers', [chargers]]]),
+    byCc: new Map(),
+    ccOwner: new Map(),
+    teams: [chargers]
+  };
+  assert.equal(matchStandingsName(league, 'Deccan Chargers'), 'Deccan Chargers');
+  assert.equal(matchStandingsName(league, 'deccan chargers'), 'Deccan Chargers');
+  assert.equal(matchStandingsName(league, 'Deccan CC'), 'Deccan Chargers');
+  assert.equal(matchStandingsName(league, 'Boulevard Warriors'), null);
+  assert.equal(league.teams.length, 1);
+});
+
+test('snapshots carry standings and playoff finishes', () => {
+  const gold = {
+    position: '1st of 9 · Group B',
+    played: 10,
+    won: 8,
+    lost: 2,
+    nr: 0,
+    points: 16,
+    nrr: '+1.2809',
+    playoff: 'Winner – Gold Cup',
+    playoff_muted: false,
+    series: 'DDCL Fall 2026'
+  };
+  const dublinFall = snap('Dublin Super Kings', 'DDCL Fall 2026');
+  const dublinLast5 = snap('Dublin Super Kings', 'last5');
+  assert.deepEqual(dublinFall.payload.overview.standings, gold);
+  assert.deepEqual(dublinLast5.payload.overview.standings, gold);
+  assert.deepEqual(snap('Dublin Super Kings', 'last5', 'opponent').payload.overview.standings, gold);
+  assert.notDeepEqual(snap('Dublin Super Kings', 'DDCL Spring 2026').payload.overview.standings, gold);
+  assert.deepEqual(snap('Dublin Super Kings', 'DDCL Spring 2026').payload.overview.standings, {
+    position: '1st of 9 · Group A',
+    played: 9,
+    won: 8,
+    lost: 1,
+    nr: 0,
+    points: 16,
+    nrr: '+1.4878',
+    playoff: 'Winner – Gold Cup',
+    playoff_muted: false,
+    series: 'DDCL Spring 2026'
+  });
+
+  assert.equal(snap('Namma Boys', 'DDCL Fall 2026').payload.overview.standings.playoff, 'Runner-up – Gold Cup');
+  assert.equal(snap('Vodoo Rangers', 'DDCL Fall 2026').payload.overview.standings.playoff, 'Winner – Silver Cup');
+  assert.equal(snap('Legion Mavericks', 'DDCL Fall 2026').payload.overview.standings.playoff, 'Runner-up – Silver Cup');
+  assert.deepEqual(snap('Chhavas', 'last5', 'self', 'DDCL Fall 2026').payload.overview.standings, {
+    position: '9th of 9 · Group A',
+    played: 10,
+    won: 1,
+    lost: 9,
+    nr: 0,
+    points: 2,
+    nrr: '-1.3242',
+    playoff: 'Did not qualify',
+    playoff_muted: true,
+    series: 'DDCL Fall 2026'
+  });
+  assert.equal(snap('Fundoos', 'DDCL Fall 2026').payload.overview.standings.playoff, 'Lost in playoffs (Semi Final)');
+  assert.equal(snap('Fundoos', 'DDCL Fall 2026').payload.overview.standings.playoff_muted, false);
+
+  assert.deepEqual(snap('Vikings', 'DDCL Spring 2026').payload.overview.standings, {
+    position: '3rd of 9 · Group A',
+    played: 9,
+    won: 5,
+    lost: 4,
+    nr: 0,
+    points: 10,
+    nrr: '-0.0007',
+    playoff: 'Runner-up – Silver Cup',
+    playoff_muted: false,
+    series: 'DDCL Spring 2026'
+  });
+  assert.equal(snap('Vikings', 'DDCL Fall 2026', 'self', 'DDCL Spring 2026').payload.overview.standings, null);
+  assert.equal(snap('Vikings', 'last5', 'self', 'DDCL Spring 2026').payload.overview.standings, null);
+  assert.equal(snap('MTCA Singhz', '2026 MTCA Fall League').payload.overview.standings, null);
+  assert.equal(snap('MTCA Singhz', 'last5', 'self', '2026 MTCA Fall League').payload.overview.standings, null);
+
+  assert.deepEqual(snap('Chargers', 'Winter 2026-27').payload.overview.standings, {
+    position: '7th of 16 · Group Winter 2026-27 - A',
+    played: 0,
+    won: 0,
+    lost: 0,
+    nr: 0,
+    points: 0,
+    nrr: '0',
+    playoff: null,
+    playoff_muted: false,
+    series: 'Winter 2026-27'
+  });
+
+  for (let i = 0; i < first.snapshots.length; i += 1) {
+    assert.deepEqual(first.snapshots[i].payload.overview.standings, second.snapshots[i].payload.overview.standings);
+    const standings = first.snapshots[i].payload.overview.standings;
+    assert.ok(standings === null || (typeof standings.position === 'string' && typeof standings.nrr === 'string'));
+  }
 });
 
 test('Rule R13 keeps self and opponent payloads apart', () => {

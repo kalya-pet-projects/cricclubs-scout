@@ -18,6 +18,11 @@
 // DDCL cups follow the group table (places 1–2 Gold, 3–4 Silver), same rule as
 // lib/standings.js. NACL seasons whose names match league.excludeSeries ("cup")
 // are skipped. Forfeits stay result_type "forfeit" so snapshots can mark FW/FL.
+//
+// Each standings file is matched onto existing teams by canonical name, the
+// same normalised-name lookup as lookupTeam, or a stored alias. A table name
+// that matches nobody does not create a team. Snapshots read the formatted
+// row from the scouting team. last5 uses the current season, as site/app.js does.
 
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -56,6 +61,43 @@ export function normName(value) {
 
 export function cleanName(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
+}
+
+/** Same ordinal as site/app.js: 1st, 2nd, 3rd, 11th, 12th, 13th, 21st. */
+export function ordinal(n) {
+  const v = n % 100;
+  const suf = (v >= 11 && v <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return `${n}${suf}`;
+}
+
+/**
+ * Signed NRR the way site/app.js nrrText() prints it.
+ * null and other non-finite values are an en dash. Zero stays "0".
+ */
+export function nrrText(n) {
+  if (n == null || n === '') return '–';
+  const x = Number(n);
+  if (!Number.isFinite(x)) return '–';
+  return (x > 0 ? '+' : '') + x.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/** One standings row in the shape overview.standings stores. */
+export function formatStandingsRow(row, seriesName) {
+  if (!row || typeof row !== 'object') return null;
+  const group = row.group ? ` · ${row.group}` : '';
+  const playoff = row.playoff && typeof row.playoff === 'object' ? row.playoff : null;
+  return {
+    position: `${ordinal(row.position)} of ${row.of}${group}`,
+    played: num(row.played),
+    won: num(row.won),
+    lost: num(row.lost),
+    nr: num(row.nr),
+    points: num(row.points),
+    nrr: nrrText(row.nrr),
+    playoff: playoff ? (playoff.text ?? null) : null,
+    playoff_muted: Boolean(playoff && playoff.muted),
+    series: seriesName || ''
+  };
 }
 
 /** Absolute CricClubs logo URL, or null when the team has none. */
@@ -295,6 +337,7 @@ function ingestLeague(leaguePath) {
   loadRankings(league);
   finalizeLeague(league);
   assignLogos(league);
+  attachStandings(league);
   return league;
 }
 
@@ -382,6 +425,28 @@ function rememberCc(league, team, ccId) {
   } else if (owner !== team) {
     league.byCc.delete(id);
   }
+}
+
+/**
+ * Resolve a standings name to a team already in the league.
+ * Exact canonical name wins, then the unique normalised-name hit lookupTeam
+ * uses, then a stored alias. Nothing here creates a team.
+ */
+export function matchStandingsName(league, name) {
+  const cleaned = cleanName(name);
+  if (!cleaned) return null;
+  if (league.byExact.has(cleaned)) return league.byExact.get(cleaned).name;
+  const hits = league.byNorm.get(normName(cleaned)) || [];
+  if (hits.length === 1) return lookupTeam(league, cleaned, null).name;
+  const pool = hits.length ? hits : league.teams;
+  const aliasHits = pool.filter((team) => [...team.aliases].some((alias) => cleanName(alias) === cleaned));
+  return aliasHits.length === 1 ? aliasHits[0].name : null;
+}
+
+function listedTeam(league, name) {
+  const matched = matchStandingsName(league, name);
+  if (!matched) return null;
+  return league.byExact.get(matched) || league.teams.find((team) => team.name === matched) || null;
 }
 
 function lookupTeam(league, name, ccId) {
@@ -932,6 +997,42 @@ function finalizeLeague(league) {
   league.perspectives = buildPerspectives(league, matches);
 }
 
+function attachStandings(league) {
+  const docs = listJson(join(league.dir, 'standings')).map(readJson);
+  for (const doc of docs) {
+    const season = doc && doc.series && league.seasonBySeries.get(String(doc.series.id));
+    if (!season) continue;
+    const seriesName = (doc.series && doc.series.name) || season.name;
+    const names = Object.keys(doc.teams || {}).sort((a, b) => a.localeCompare(b));
+    const chosen = new Map();
+    for (const name of names) {
+      const team = listedTeam(league, name);
+      if (!team) continue;
+      const exact = cleanName(name) === team.name ? 0 : 1;
+      const prev = chosen.get(team.id);
+      if (prev && prev.exact <= exact) continue;
+      chosen.set(team.id, { exact, row: formatStandingsRow(doc.teams[name], seriesName) });
+    }
+    for (const team of league.teams) {
+      const pick = chosen.get(team.id);
+      if (!pick) continue;
+      if (!team.standingsBySeason) team.standingsBySeason = new Map();
+      if (!team.standingsBySeason.has(season.id)) team.standingsBySeason.set(season.id, pick.row);
+    }
+  }
+}
+
+function standingsByName(team, league) {
+  const out = {};
+  const rows = team.standingsBySeason;
+  if (!rows) return out;
+  for (const season of league.seasons) {
+    const row = rows.get(season.id);
+    if (row) out[season.name] = row;
+  }
+  return out;
+}
+
 function applyCups(league, matches) {
   if (league.raw.code !== DDCL_CODE) return;
   const docs = listJson(join(league.dir, 'standings')).map(readJson);
@@ -1328,6 +1429,7 @@ function pushLeague(model, league) {
       checked_at: checkedAt,
       scale,
       seasons: league.seasons.map((season) => ({ id: season.id, name: season.name, slot: season.slot })),
+      standings: standingsByName(bucket.team, league),
       matches: bucket.matches
     });
   }
