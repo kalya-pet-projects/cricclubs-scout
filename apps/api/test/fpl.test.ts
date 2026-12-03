@@ -517,7 +517,7 @@ function scoutRoutes(pageTwo = false): Record<string, unknown> {
 test('mini-league scout builds ownership, gaps, and the shield versus sword plan', async () => {
   const fpl = new ScriptedFpl(scoutRoutes());
   const { app, store, token } = createFixture({ fpl });
-  token('kunal', claims({ sub: 'user-1', app_status: 'pending' }));
+  token('kunal', claims({ sub: 'user-1', app_status: 'approved' }));
   await store.upsertFplProfile('user-1', {
     fpl_team_id: 2,
     team_name: 'Bob FC',
@@ -673,6 +673,79 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
 
   const badToken = await app.request('/api/fpl/leagues/7/scout', { headers: auth('nope') });
   assert.equal(badToken.status, 401);
+});
+
+test('pending mini-league reads stay anonymous and revoked reads are blocked', async () => {
+  const fpl = new ScriptedFpl(scoutRoutes());
+  const { app, store, token } = createFixture({ fpl });
+  token('pending', claims({
+    sub: 'user-1',
+    app_status: 'pending',
+    app_role: 'admin',
+    grants: [{ league: 'srca', team: 'dabangg', scope: 'team' }],
+  }));
+  token('revoked', claims({ sub: 'user-2', app_status: 'revoked', app_role: 'admin' }));
+  await store.upsertFplProfile('user-1', {
+    fpl_team_id: 2,
+    team_name: 'Bob FC',
+    manager_name: 'Bob',
+    pinned_league_ids: [7],
+  });
+
+  const before = fpl.calls.length;
+  const scout = await app.request('/api/fpl/leagues/7/scout', { headers: auth('pending') });
+  assert.equal(scout.status, 200);
+  assert.equal(scout.headers.get('cache-control'), 'public, max-age=300');
+  const body = await scout.json() as {
+    access_tier: string;
+    league: { my_team_id: null };
+    effective_ownership: unknown[];
+    rival_comparison: null;
+    transfer_and_chip_plan: null;
+  };
+  assert.equal(body.access_tier, 'anonymous');
+  assert.equal(body.league.my_team_id, null);
+  assert.deepEqual(body.effective_ownership, []);
+  assert.equal(body.rival_comparison, null);
+  assert.equal(body.transfer_and_chip_plan, null);
+  assert.equal(fpl.calls.slice(before).includes('/api/entry/2/'), false);
+
+  const guest = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3', { headers: auth('pending') });
+  assert.equal(explicit.status, 200);
+  assert.equal(explicit.headers.get('cache-control'), guest.headers.get('cache-control'));
+  assert.deepEqual(await explicit.json(), await guest.json());
+
+  const standings = await app.request('/api/fpl/leagues/7/standings', { headers: auth('pending') });
+  assert.equal(standings.status, 200);
+  assert.equal(standings.headers.get('cache-control'), 'public, max-age=300');
+
+  const profile = await app.request('/api/fpl/profile', { headers: auth('pending') });
+  assert.equal(profile.status, 403);
+  assert.deepEqual(await profile.json(), { error: 'account_pending' });
+
+  const write = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('pending', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430 }),
+  });
+  assert.equal(write.status, 403);
+  assert.deepEqual(await write.json(), { error: 'account_pending' });
+  assert.equal((await store.getFplProfile('user-1'))?.fpl_team_id, 2);
+
+  for (const path of ['/api/fpl/leagues/7/scout', '/api/fpl/leagues/7/standings', '/api/fpl/profile']) {
+    const revoked = await app.request(path, { headers: auth('revoked') });
+    assert.equal(revoked.status, 403, path);
+    assert.deepEqual(await revoked.json(), { error: 'account_revoked' });
+  }
+
+  const revokedWrite = await app.request('/api/fpl/profile', {
+    method: 'PUT',
+    headers: auth('revoked', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ fpl_team_id: 6981430 }),
+  });
+  assert.equal(revokedWrite.status, 403);
+  assert.deepEqual(await revokedWrite.json(), { error: 'account_revoked' });
 });
 
 function largeLeagueRoutes(entry: unknown, hasNext = true) {

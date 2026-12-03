@@ -5,7 +5,7 @@ import type { AdminLists, CreatedLeague, Grant, GrantInput, League, Me, Scope, T
 import { Shell } from '../components/Shell'
 import { canAccessAdmin } from '../lib/access'
 
-export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?: Api; me: Me; onChanged?: (me: Me) => void; onSignOut?: () => void }) {
+export function AdminPage({ api = defaultApi, me, onChanged, onSignOut, onAccountChange }: { api?: Api; me: Me; onChanged?: (me: Me) => void; onSignOut?: () => void; onAccountChange?: (me: Me) => void }) {
   const [lists, setLists] = useState<AdminLists | null>(null)
   const [leagues, setLeagues] = useState<League[]>([])
   const [teamsByLeague, setTeamsByLeague] = useState<Record<string, TeamSummary[]>>({})
@@ -79,7 +79,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
 
   if (!allowed) {
     return (
-      <Shell me={me} onSignOut={onSignOut}>
+      <Shell me={me} onSignOut={onSignOut} onAccountChange={onAccountChange}>
         <main>
           <section className="card">
             <h1>Admin portal is only available to an approved admin.</h1>
@@ -91,7 +91,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
   }
 
   return (
-    <Shell me={me} onSignOut={onSignOut}>
+    <Shell me={me} onSignOut={onSignOut} onAccountChange={onAccountChange}>
       {error ? <div className="msg" role="alert">{error}</div> : null}
       <main>
         {message ? <p className="ok">{message}</p> : null}
@@ -110,6 +110,7 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
                 <p>Name: <span>{user.requested_name || '—'}</span></p>
                 <p>League: <span>{user.requested_league || '—'}</span></p>
                 <p>Team: <span>{user.requested_team || '—'}</span></p>
+                {user.requested_fpl_team_id != null ? <p>FPL Team ID: <span>{user.requested_fpl_team_id}</span></p> : null}
                 <div className="stack">
                   <label>
                     League

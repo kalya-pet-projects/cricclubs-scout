@@ -127,6 +127,7 @@ describe('snapshot dossier contract', () => {
       requested_name: 'Kunal',
       requested_league: 'DDCL',
       requested_team: 'Chhavas',
+      requested_fpl_team_id: null,
       grants: [{
         id: 'g1',
         league_id: 'lg-ddcl',

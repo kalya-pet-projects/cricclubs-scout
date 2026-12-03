@@ -20,14 +20,16 @@ import {
 export function FplPage({
   me,
   onSignOut,
+  onAccountChange,
   api = fplApi,
 }: {
   me: Me | null
   onSignOut?: () => void
+  onAccountChange?: (me: Me) => void
   api?: FplApi
 }) {
   const [profile, setProfile] = useState<FplProfileResponse | null>(null)
-  const [profileLoading, setProfileLoading] = useState(me != null)
+  const [profileLoading, setProfileLoading] = useState(me != null && me.status === 'approved')
   const [profileError, setProfileError] = useState<string | null>(null)
   const [leagueId, setLeagueId] = useState<number | null>(null)
   const [report, setReport] = useState<ScoutReport | null>(null)
@@ -49,12 +51,12 @@ export function FplPage({
   const scoutSeq = useRef(0)
   const standingsSeq = useRef(0)
   const closePanel = useCallback(() => setPanel(null), [])
-  const signedIn = me != null
-  const activeLeague = signedIn ? leagueId : guestLeague
+  const member = me != null && me.status === 'approved'
+  const activeLeague = member ? leagueId : guestLeague
   const profileTeamId = profile?.profile?.fpl_team_id ?? null
 
   useEffect(() => {
-    if (!signedIn) return
+    if (!member) return
     let cancel = false
     setProfileLoading(true)
     api.getProfile().then(next => {
@@ -69,7 +71,7 @@ export function FplPage({
       if (!cancel) setProfileLoading(false)
     })
     return () => { cancel = true }
-  }, [api, signedIn])
+  }, [api, member])
 
   useEffect(() => {
     if (activeLeague == null) return
@@ -78,7 +80,7 @@ export function FplPage({
     setReportLoading(true)
     setReportError(null)
     const query: { myTeamId?: number; rivalTeamId?: number } = {}
-    if (!signedIn && guestTeamId != null) query.myTeamId = guestTeamId
+    if (!member && guestTeamId != null) query.myTeamId = guestTeamId
     if (rivalExplicit && rivalId != null) query.rivalTeamId = rivalId
     api.getScout(activeLeague, query).then(next => {
       if (cancel || token !== scoutSeq.current) return
@@ -93,7 +95,7 @@ export function FplPage({
       setReportLoading(false)
     })
     return () => { cancel = true }
-  }, [api, activeLeague, guestTeamId, rivalExplicit, rivalId, signedIn, profileTeamId])
+  }, [api, activeLeague, guestTeamId, rivalExplicit, rivalId, member, profileTeamId])
 
   useEffect(() => {
     standingsSeq.current += 1
@@ -104,13 +106,13 @@ export function FplPage({
     setPinnedRival(null)
   }, [activeLeague])
 
-  const leagues = signedIn ? (profile?.discovered_leagues ?? []) : previewLeagues
+  const leagues = member ? (profile?.discovered_leagues ?? []) : previewLeagues
   const linked = Boolean(profile?.linked && profile.profile)
   const mine = report?.standings.find(row => row.is_my_team)
   const selectedRival = rivalExplicit && rivalId != null
     ? rivalId
     : (report?.rival_comparison?.rival_team.entry_id ?? (report ? defaultRivalId(report.standings) : null))
-  const showBar = linked || (!signedIn && guestLeague != null)
+  const showBar = linked || (!member && guestLeague != null)
 
   function rememberLeague(id: number) {
     setRivalExplicit(false)
@@ -124,7 +126,7 @@ export function FplPage({
   }
 
   function chooseLeague(id: number) {
-    if (signedIn) {
+    if (member) {
       rememberLeague(id)
       return
     }
@@ -211,7 +213,7 @@ export function FplPage({
   }
 
   async function addLeague(id: number) {
-    if (!signedIn || !profile?.profile) {
+    if (!member || !profile?.profile) {
       setPreviewLeagues(current => (
         current.some(league => league.id === id)
           ? current
@@ -239,7 +241,7 @@ export function FplPage({
   }
 
   async function saveSettings(teamId: number | null, pins: number[]) {
-    if (!signedIn || !profile?.profile) {
+    if (!member || !profile?.profile) {
       setGuestTeamId(teamId)
       setRivalExplicit(false)
       setRivalId(null)
@@ -300,26 +302,26 @@ export function FplPage({
     <FplActions panel={panel} onPanel={next => setPanel(current => current === next ? null : next)} />
   ) : null
 
-  const guestPrompt = !signedIn && guestLeague == null
-  const linkPrompt = signedIn && !profileLoading && !profileError && !linked
+  const guestPrompt = !member && guestLeague == null
+  const linkPrompt = member && !profileLoading && !profileError && !linked
 
   return (
-    <Shell me={me} onSignOut={onSignOut} picks={picks}>
+    <Shell me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} picks={picks}>
       {profileError ? <div className="msg" role="alert">{profileError}</div> : null}
       {reportError ? <div className="msg" role="alert">{reportError}</div> : null}
-      {panel === 'add' ? <AddLeagueForm guest={!signedIn} onAdd={addLeague} onClose={closePanel} /> : null}
+      {panel === 'add' ? <AddLeagueForm guest={!member} onAdd={addLeague} onClose={closePanel} /> : null}
       {panel === 'settings' ? (
         <SettingsForm
           key={`${profileTeamId ?? 'guest'}-${guestTeamId ?? 'none'}`}
           profile={profile}
-          guest={!signedIn}
+          guest={!member}
           guestTeamId={guestTeamId}
           onSave={saveSettings}
           onClose={closePanel}
         />
       ) : null}
-      {!signedIn ? <GuestSignIn /> : null}
-      {signedIn && profileLoading ? <Loading label="Loading your FPL profile" /> : null}
+      {me == null ? <GuestSignIn /> : null}
+      {member && profileLoading ? <Loading label="Loading your FPL profile" /> : null}
       {linkPrompt ? <LinkTeamForm onSave={linkTeam} /> : null}
       {guestPrompt ? <GuestPreviewForm onPreview={(league, team) => {
         setPreviewLeagues([{ id: league, name: null, entry_rank: null, entry_last_rank: null, pinned: false }])
@@ -342,7 +344,7 @@ export function FplPage({
           refreshing={Boolean(report) && reportLoading}
           tab={report ? tab : null}
           actions={actions}
-          guest={!signedIn}
+          guest={!member}
           onTab={setTab}
         />
       ) : null}
@@ -350,7 +352,7 @@ export function FplPage({
         <FplReport
           report={report}
           tab={tab}
-          guest={!signedIn}
+          guest={!member}
           teamLinked={linked}
           standingsPager={standingsPager(report)}
           onScoutRival={chooseRival}

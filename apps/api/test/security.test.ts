@@ -199,27 +199,62 @@ test('league list and team list annotate self versus opponent', async () => {
   assert.equal(byId.warriors.view, 'opponent');
 });
 
-test('pending and revoked users are blocked from scouting, leagues, and admin', async () => {
+test('pending users read public cricket as anonymous and stay out of admin routes', async () => {
   const { app, store, token } = world();
   store.upsertUser(user({ id: 'pending-user', requested_name: 'Pending' }));
   store.upsertUser(user({ id: 'revoked-user', status: 'revoked' }));
-  token('pending', claims({ sub: 'pending-user', app_status: 'pending', app_role: 'admin' }));
+  token('pending', claims({
+    sub: 'pending-user',
+    app_status: 'pending',
+    app_role: 'admin',
+    tagged_team_ids: ['dabangg'],
+    grants: [{ league: 'srca', team: 'dabangg', scope: 'team' }],
+  }));
   token('revoked', claims({ sub: 'revoked-user', app_status: 'revoked', app_role: 'admin', tagged_team_ids: ['dabangg'] }));
 
-  const paths: Array<[string, string]> = [
-    ['GET', '/api/leagues'],
-    ['GET', '/api/leagues/srca/teams'],
-    ['GET', '/api/leagues/missing/teams'],
-    ['GET', '/api/teams/dabangg/dossier'],
-    ['GET', '/api/teams/missing/dossier'],
+  const guestDossier = await app.request('/api/teams/dabangg/dossier?view=self');
+  const pendingDossier = await app.request('/api/teams/dabangg/dossier?view=self', { headers: auth('pending') });
+  assert.equal(pendingDossier.status, 200);
+  assert.equal(pendingDossier.headers.get('cache-control'), guestDossier.headers.get('cache-control'));
+  const pendingBody = await bodyOf(pendingDossier);
+  assert.deepEqual(pendingBody, await bodyOf(guestDossier));
+  assert.equal(pendingBody.view, 'anonymous');
+  assert.equal(hasKey(pendingBody, 'our_strength'), false);
+  assert.equal(hasKey(pendingBody, 'how_to_beat_them'), false);
+
+  const guestTeams = await app.request('/api/leagues/srca/teams');
+  const pendingTeams = await app.request('/api/leagues/srca/teams', { headers: auth('pending') });
+  assert.equal(pendingTeams.status, 200);
+  const pendingTeamsBody = await bodyOf(pendingTeams);
+  const listed = pendingTeamsBody.teams as Array<{ id: string; view: string; is_tagged: boolean }>;
+  assert.deepEqual(pendingTeamsBody, await bodyOf(guestTeams));
+  assert.equal(listed.find((team) => team.id === 'dabangg')?.view, 'anonymous');
+  assert.equal(listed.every((team) => team.view === 'anonymous' && team.is_tagged === false), true);
+
+  const guestLeagues = await app.request('/api/leagues');
+  const pendingLeagues = await app.request('/api/leagues', { headers: auth('pending') });
+  assert.equal(pendingLeagues.status, 200);
+  assert.deepEqual(await bodyOf(pendingLeagues), await bodyOf(guestLeagues));
+
+  const missingTeams = await app.request('/api/leagues/missing/teams', { headers: auth('pending') });
+  assert.equal(missingTeams.status, 404);
+  const missingDossier = await app.request('/api/teams/missing/dossier', { headers: auth('pending') });
+  assert.equal(missingDossier.status, 404);
+
+  const blocked: Array<[string, string]> = [
     ['GET', '/api/admin/users'],
     ['POST', '/api/admin/users/pending-user/approve'],
     ['POST', '/api/admin/users/pending-user/revoke'],
     ['PUT', '/api/admin/users/pending-user/grants'],
     ['POST', '/api/admin/leagues'],
   ];
-
-  for (const [method, path] of paths) {
+  const publicReads = ['/api/leagues', '/api/leagues/srca/teams', '/api/leagues/missing/teams', '/api/teams/dabangg/dossier', '/api/teams/missing/dossier'];
+  for (const path of publicReads) {
+    const revoked = await app.request(path, { headers: auth('revoked') });
+    assert.equal(revoked.status, 403, `revoked GET ${path}`);
+    assert.deepEqual(await revoked.json(), { error: 'account_revoked' });
+  }
+  for (const [method, path] of blocked) {
     const pending = await app.request(path, { method, headers: auth('pending'), body: method === 'GET' ? undefined : '{}' });
     assert.equal(pending.status, 403, `pending ${method} ${path}`);
     assert.deepEqual(await pending.json(), { error: 'account_pending' });
@@ -247,6 +282,7 @@ test('a pending user can read /api/me and update only the request fields', async
     requested_name: 'Old',
     requested_league: null,
     requested_team: null,
+    requested_fpl_team_id: null,
   });
 
   const rejected = await app.request('/api/me/request', {
@@ -273,12 +309,56 @@ test('a pending user can read /api/me and update only the request fields', async
   assert.equal(after?.requested_name, 'Kunal');
   assert.equal(after?.requested_league, 'srca');
   assert.equal(after?.requested_team, 'dabangg');
+  assert.equal(after?.requested_fpl_team_id, null);
   assert.equal(after?.status, 'pending');
   assert.equal(after?.membership_version, 3);
+
+  const withTeam = await app.request('/api/me/request', {
+    method: 'PATCH',
+    headers: auth('pending', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ requested_fpl_team_id: ' 6981430 ' }),
+  });
+  assert.equal(withTeam.status, 200);
+  const withTeamBody = await bodyOf(withTeam);
+  assert.equal(withTeamBody.requested_fpl_team_id, 6981430);
+  assert.equal(withTeamBody.requested_name, 'Kunal');
+  assert.equal((await store.getUser('pending-user'))?.requested_fpl_team_id, 6981430);
+  assert.equal((await store.getUser('pending-user'))?.status, 'pending');
+
+  const cleared = await app.request('/api/me/request', {
+    method: 'PATCH',
+    headers: auth('pending', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ requested_fpl_team_id: '' }),
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal((await bodyOf(cleared)).requested_fpl_team_id, null);
+  assert.equal((await store.getUser('pending-user'))?.requested_name, 'Kunal');
+
+  for (const value of [0, -4, 1.5, 2_147_483_648, 'nope', true]) {
+    const bad = await app.request('/api/me/request', {
+      method: 'PATCH',
+      headers: auth('pending', { 'content-type': 'application/json' }),
+      body: JSON.stringify({ requested_fpl_team_id: value }),
+    });
+    assert.equal(bad.status, 400, `rejected ${String(value)}`);
+    assert.equal((await bodyOf(bad)).error, 'invalid_field');
+  }
+  assert.equal((await store.getUser('pending-user'))?.requested_fpl_team_id, null);
+
+  const escalated = await app.request('/api/me/request', {
+    method: 'PATCH',
+    headers: auth('pending', { 'content-type': 'application/json' }),
+    body: JSON.stringify({ requested_fpl_team_id: 15, status: 'approved', role: 'admin' }),
+  });
+  assert.equal(escalated.status, 400);
+  assert.equal((await bodyOf(escalated)).error, 'forbidden_field');
+  assert.equal((await store.getUser('pending-user'))?.status, 'pending');
+  assert.equal((await store.getUser('pending-user'))?.requested_fpl_team_id, null);
 
   const again = await app.request('/api/me', { headers: auth('pending') });
   const againBody = await bodyOf(again);
   assert.equal(againBody.requested_name, 'Kunal');
+  assert.equal(againBody.requested_fpl_team_id, null);
   assert.equal(againBody.status, 'pending');
 });
 

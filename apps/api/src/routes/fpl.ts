@@ -77,6 +77,8 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
 
   routes.get('/leagues/:leagueId/scout', async (c) => {
     c.header('Vary', 'Authorization');
+    const access = publicRead(c);
+    if (access instanceof Response) return access;
     const leagueId = queryInt(c.req.param('leagueId'));
     if (typeof leagueId !== 'number') return jsonError(c, 400, 'invalid_league_id');
     const myTeamQuery = queryInt(c.req.query('myTeamId'));
@@ -85,13 +87,13 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
     if (rivalQuery === 'invalid') return jsonError(c, 400, 'invalid_team_id');
 
     let myTeamId = myTeamQuery;
-    if (myTeamId == null) {
+    if (myTeamId == null && access === 'member') {
       const resolved = await savedTeamId(c);
       if (resolved instanceof Response) return resolved;
       myTeamId = resolved;
     }
 
-    const tier = c.get('claims') ? 'authenticated' : 'anonymous';
+    const tier = access === 'member' ? 'authenticated' : 'anonymous';
     const result = await fetchScoutReport(fpl, {
       leagueId,
       myTeamId,
@@ -104,6 +106,8 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
   });
 
   routes.get('/leagues/:leagueId/standings', async (c) => {
+    const access = publicRead(c);
+    if (access instanceof Response) return access;
     const leagueId = queryInt(c.req.param('leagueId'));
     if (typeof leagueId !== 'number') return jsonError(c, 400, 'invalid_league_id');
     const pageQuery = queryInt(c.req.query('page'));
@@ -158,12 +162,26 @@ function signedIn(c: AppContext): AccessClaims | Response {
   const claims = c.get('claims');
   if (!claims) return jsonError(c, 401, 'unauthorized');
   if (claims.app_status === 'revoked') return jsonError(c, 403, 'account_revoked');
+  if (claims.app_status === 'pending') return jsonError(c, 403, 'account_pending');
+  if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
   return claims;
+}
+
+/**
+ * Public FPL reads. Pending callers match a signed-out guest: no saved-team
+ * lookup and no authenticated scout. Revoked callers are rejected.
+ */
+function publicRead(c: AppContext): 'anonymous' | 'member' | Response {
+  const claims = c.get('claims');
+  if (!claims || claims.app_status === 'pending') return 'anonymous';
+  if (claims.app_status === 'revoked') return jsonError(c, 403, 'account_revoked');
+  if (claims.app_status !== 'approved') return jsonError(c, 403, 'forbidden');
+  return 'member';
 }
 
 async function savedTeamId(c: AppContext): Promise<number | null | Response> {
   const claims = c.get('claims');
-  if (!claims || claims.app_status === 'revoked') return null;
+  if (!claims || claims.app_status !== 'approved') return null;
   try {
     const profile = await c.get('store').getFplProfile(claims.sub);
     return profile?.fpl_team_id ?? null;

@@ -22,13 +22,13 @@ import type { FplApi } from '../api/fpl'
 import { isFplPath, previewFromPath } from '../lib/sports'
 import { FplPage } from './FplPage'
 
-export function ScoutingPage({ api, me, onSignOut, fplApi }: { api?: Api; me?: Me | null; onSignOut?: () => void; fplApi?: FplApi }) {
+export function ScoutingPage({ api, me, onSignOut, onAccountChange, fplApi }: { api?: Api; me?: Me | null; onSignOut?: () => void; onAccountChange?: (me: Me) => void; fplApi?: FplApi }) {
   const location = useLocation()
-  if (isFplPath(location.pathname)) return <FplPage me={me ?? null} onSignOut={onSignOut} api={fplApi} />
-  return <CricketScouting api={api} me={me} onSignOut={onSignOut} />
+  if (isFplPath(location.pathname)) return <FplPage me={me ?? null} onSignOut={onSignOut} onAccountChange={onAccountChange} api={fplApi} />
+  return <CricketScouting api={api} me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} />
 }
 
-function CricketScouting({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me | null; onSignOut?: () => void }) {
+function CricketScouting({ api = defaultApi, me: meProp, onSignOut, onAccountChange }: { api?: Api; me?: Me | null; onSignOut?: () => void; onAccountChange?: (me: Me) => void }) {
   const location = useLocation()
   const preview = previewFromPath(location.pathname)
   const guest = meProp === null
@@ -163,7 +163,7 @@ function CricketScouting({ api = defaultApi, me: meProp, onSignOut }: { api?: Ap
   ) : null
 
   return (
-    <Shell me={me} onSignOut={onSignOut} picks={preview ? undefined : picks}>
+    <Shell me={me} onSignOut={onSignOut} onAccountChange={onAccountChange} picks={preview ? undefined : picks}>
       {preview ? <ComingSoon sport={preview} /> : null}
       {!preview && error ? <div className="msg" role="alert">{error}</div> : null}
       {!preview && loading && !dossier ? (

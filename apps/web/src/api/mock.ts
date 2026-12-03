@@ -93,6 +93,7 @@ function personaMe(persona: Persona): Me {
       requested_name: 'Kunal',
       requested_league: 'DDCL',
       requested_team: 'Bay Area Falcons',
+      requested_fpl_team_id: null,
       grants: [grant(ADMIN, FALCONS, true, 'team')],
     }
   }
@@ -105,6 +106,7 @@ function personaMe(persona: Persona): Me {
       requested_name: 'Amit Pinge',
       requested_league: 'DDCL',
       requested_team: 'Bay Area Falcons',
+      requested_fpl_team_id: null,
       grants: [grant(PLAYER, FALCONS, true, 'team')],
     }
   }
@@ -116,6 +118,7 @@ function personaMe(persona: Persona): Me {
     requested_name: null,
     requested_league: null,
     requested_team: null,
+    requested_fpl_team_id: null,
     grants: [],
   }
 }
@@ -513,6 +516,7 @@ function freshPeople(): Map<string, Me> {
     requested_name: 'Kakashi',
     requested_league: 'DDCL',
     requested_team: 'Bay Area Falcons',
+    requested_fpl_team_id: 6981430,
     grants: [],
   }
   const riya: Me = {
@@ -523,6 +527,7 @@ function freshPeople(): Map<string, Me> {
     requested_name: 'Riya Sen',
     requested_league: 'DDCL',
     requested_team: 'Sunrise Strikers',
+    requested_fpl_team_id: null,
     grants: [],
   }
   const scout: Me = {
@@ -533,6 +538,7 @@ function freshPeople(): Map<string, Me> {
     requested_name: 'Scout',
     requested_league: 'DDCL',
     requested_team: null,
+    requested_fpl_team_id: null,
     grants: [grant(SCOUT, SUNRISE, false, 'league')],
   }
   return new Map([
@@ -577,6 +583,7 @@ export function createDemoApi(initial: Persona = 'player'): Api {
       if (body.requested_name !== undefined) me.requested_name = body.requested_name
       if (body.requested_league !== undefined) me.requested_league = body.requested_league
       if (body.requested_team !== undefined) me.requested_team = body.requested_team
+      if (body.requested_fpl_team_id !== undefined) me.requested_fpl_team_id = body.requested_fpl_team_id
       return clone(me)
     },
     async getLeagues(): Promise<League[]> {
@@ -585,6 +592,7 @@ export function createDemoApi(initial: Persona = 'player'): Api {
     async getTeams(leagueId: string) {
       if (leagueId !== LEAGUE) return []
       const me = current()
+      if (me.status === 'pending') return publicTeams()
       const grants = me.grants.filter(item => item.league_id === leagueId)
       const tagged = new Set(grants.filter(item => item.is_tagged).map(item => item.team_id))
       const allowed = me.role === 'admin' || grants.length > 0
@@ -603,19 +611,21 @@ export function createDemoApi(initial: Persona = 'player'): Api {
     },
     async getDossier(teamId: string, period?: string) {
       const me = current()
-      if (me.status !== 'approved') throw new ApiError(403, 'Approval required')
+      if (me.status === 'revoked') throw new ApiError(403, 'Approval required')
+      if (me.status !== 'approved' && me.status !== 'pending') throw new ApiError(403, 'Approval required')
       const teams = CATALOG
       const team = teams.find(item => item.id === teamId)
       if (!team) throw new ApiError(404, 'Team not found')
-      const tagged = me.grants.some(item => item.team_id === teamId && item.is_tagged)
-      const view: View = tagged ? 'self' : 'opponent'
+      const tagged = me.status === 'approved' && me.grants.some(item => item.team_id === teamId && item.is_tagged)
+      const view: View = me.status === 'pending' ? 'anonymous' : tagged ? 'self' : 'opponent'
       const options = periodOptions(PERIODS)
       const requested = period && !isBothPeriod({ id: period, label: period })
         ? options.find(item => item.id === period)
         : undefined
       const chosen = requested ?? options.find(item => item.id === 'current') ?? options[0]
       if (!chosen) throw new ApiError(500, 'No periods')
-      return buildDossier(team.id, view, chosen)
+      const dossier = buildDossier(team.id, view === 'self' ? 'self' : 'opponent', chosen)
+      return view === 'anonymous' ? anonymousDossier(dossier) : dossier
     },
     async adminList(): Promise<AdminLists> {
       assertAdmin()
@@ -678,6 +688,42 @@ export function createDemoApi(initial: Persona = 'player'): Api {
   }
 }
 
+function publicTeams() {
+  return CATALOG.map(team => ({
+    id: team.id,
+    name: team.name,
+    logo: LOGOS[team.id] ?? null,
+    league_id: LEAGUE,
+    league_name: 'DDCL',
+    view: 'anonymous' as const,
+    group: 'opponent' as const,
+    is_tagged: false,
+    next_opponent: team.id === VODOO,
+  }))
+}
+
+function anonymousDossier(dossier: Dossier): Dossier {
+  return {
+    ...dossier,
+    view: 'anonymous',
+    players: {
+      batters: [],
+      bowlers: [],
+      economical: [],
+      fielders: [],
+      slow: [],
+      expensive: [],
+      low: [],
+      qualifier_note: 'Sign in to see players to watch.',
+    },
+    how_to_beat: undefined,
+    strength: undefined,
+    weakness: undefined,
+    prepare: undefined,
+    grounds: { favourite: [], jinxed: [] },
+  }
+}
+
 /** Signed-out demo. Every league is browsable as a public preview. */
 export function createGuestApi(): Api {
   const catalog = createDemoApi('admin')
@@ -700,26 +746,7 @@ export function createGuestApi(): Api {
       }))
     },
     async getDossier(teamId, period) {
-      const dossier = await catalog.getDossier(teamId, period)
-      return {
-        ...dossier,
-        view: 'anonymous',
-        players: {
-          batters: [],
-          bowlers: [],
-          economical: [],
-          fielders: [],
-          slow: [],
-          expensive: [],
-          low: [],
-          qualifier_note: 'Sign in to see players to watch.',
-        },
-        how_to_beat: undefined,
-        strength: undefined,
-        weakness: undefined,
-        prepare: undefined,
-        grounds: { favourite: [], jinxed: [] },
-      }
+      return anonymousDossier(await catalog.getDossier(teamId, period))
     },
     async adminList() {
       throw new ApiError(401, 'Not signed in')

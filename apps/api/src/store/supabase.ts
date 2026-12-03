@@ -30,7 +30,7 @@ import {
  * Service-role adapter for supabase/migrations/20261202000001_initial_schema.sql.
  *
  * users(id, email, status, role, membership_version, requested_name,
- *   requested_league, requested_team, created_at, updated_at)
+ *   requested_league, requested_team, requested_fpl_team_id, created_at, updated_at)
  * admin_grants(user_id, league_id, team_id, is_tagged, scope, granted_by, granted_at)
  * leagues(id, cc_code, cc_league_id, name, rules)
  * teams(id, league_id, cc_team_id, canonical_name, slug, logo_url)
@@ -60,7 +60,7 @@ export const TABLES = {
 } as const;
 
 const USER_COLUMNS =
-  'id,email,status,role,membership_version,requested_name,requested_league,requested_team,created_at,updated_at';
+  'id,email,status,role,membership_version,requested_name,requested_league,requested_team,requested_fpl_team_id,created_at,updated_at';
 const GRANT_COLUMNS = 'user_id,league_id,team_id,is_tagged,scope,granted_by,granted_at';
 const LEAGUE_COLUMNS = 'id,cc_code,cc_league_id,name,rules';
 const TEAM_COLUMNS = 'id,league_id,cc_team_id,canonical_name,slug,logo_url';
@@ -196,6 +196,7 @@ export class SupabaseStore implements AppStore {
           requested_name: patch.requested_name ?? null,
           requested_league: patch.requested_league ?? null,
           requested_team: patch.requested_team ?? null,
+          requested_fpl_team_id: patch.requested_fpl_team_id ?? null,
         }),
       );
       return this.requireUser(userId);
@@ -208,6 +209,7 @@ export class SupabaseStore implements AppStore {
           requested_name: patch.requested_name !== undefined ? patch.requested_name : existing.requested_name,
           requested_league: patch.requested_league !== undefined ? patch.requested_league : existing.requested_league,
           requested_team: patch.requested_team !== undefined ? patch.requested_team : existing.requested_team,
+          requested_fpl_team_id: patch.requested_fpl_team_id !== undefined ? patch.requested_fpl_team_id : existing.requested_fpl_team_id,
         })
         .eq('id', userId),
     );
@@ -456,7 +458,18 @@ function toUser(row: Record<string, unknown>, grantRows: Record<string, unknown>
     requested_name: nullableString(row.requested_name),
     requested_league: nullableString(row.requested_league),
     requested_team: nullableString(row.requested_team),
+    requested_fpl_team_id: nullableInt(row.requested_fpl_team_id),
   };
+}
+
+function nullableInt(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  if (typeof value === 'number' && Number.isInteger(value)) return value;
+  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) {
+    const parsed = Number(value.trim());
+    if (Number.isSafeInteger(parsed)) return parsed;
+  }
+  throw new StoreError('invalid integer');
 }
 
 function optionalText(value: unknown): string | null {
