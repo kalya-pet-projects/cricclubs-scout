@@ -74,9 +74,14 @@ const overview = {
   batting_first: { played: 7, won: 5, lost: 2, rate: 0.7143 },
   chasing: { played: 5, won: 3, lost: 2, rate: 0.6 },
   toss: { won: 6, lost: 5, chose_bat: 2, chose_bowl: 4 },
+  won_toss: { played: 6, won: 4, rate: 0.6667 },
+  lost_toss: { played: 5, won: 4, rate: 0.8 },
   runs_scored: 1640,
   wickets_lost: 72,
   extras_conceded: 48,
+  runs_conceded: 1315,
+  bowling_innings: 10,
+  avg_runs_conceded: 131.5,
   form: ['W', 'FW', 'L', 'FL', 'T', 'W'],
 }
 
@@ -114,6 +119,13 @@ const results = [
     mark: 'W',
     stage: 'final',
     final_label: 'Gold Cup',
+    batted_first: true,
+    scorecard_url: 'https://cricclubs.com/DublinandDanvilleCricketLeague/results/9001',
+    opponent_logo: null,
+    innings: [
+      { team: 'Chhavas', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/chhavas.png', runs: 164, wickets: 6, overs: '20' },
+      { team: 'Deccan Chargers', logo: null, runs: 146, wickets: 10, overs: '18.4' },
+    ],
   },
   {
     match_id: 'forfeit-win',

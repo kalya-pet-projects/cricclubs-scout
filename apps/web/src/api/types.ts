@@ -124,7 +124,8 @@ export interface ResultRow {
   forfeit: boolean
   result: string
   scorecard_url: string
-  innings: Array<{ team: string; runs: number; wickets: number; overs: string }>
+  opponent_logo?: string | null
+  innings: Array<{ team: string; logo?: string | null; runs: number; wickets: number; overs: string }>
   batted_first: boolean | null
   final_badge: 'Gold Cup' | 'Silver Cup' | null
 }
