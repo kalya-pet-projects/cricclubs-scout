@@ -107,7 +107,7 @@ export function mapOverview(value: unknown): Overview {
     toss_bowl: int(toss.chose_bowl),
     form: formOf(value.form),
     summary: notes.join(' '),
-    standings: null,
+    standings: mapStandings(value.standings),
     matchups: [
       { label: 'Batting first', won: batting.won, played: batting.played },
       { label: 'Chasing', won: chasing.won, played: chasing.played },
@@ -648,6 +648,67 @@ function statRow(name: string, values: Record<string, number | null>): StatRow {
     sort[key] = value
   }
   return { name, cells, sort }
+}
+
+function mapStandings(value: unknown): Overview['standings'] {
+  if (!isRecord(value)) return null
+  const position = positionText(value)
+  if (!position) return null
+  const playoff = playoffOf(value)
+  return {
+    position,
+    played: count(value.played),
+    won: count(value.won),
+    lost: count(value.lost),
+    nr: count(value.nr),
+    points: count(value.points),
+    nrr: nrrText(value.nrr),
+    playoff: playoff.text,
+    playoff_muted: playoff.muted,
+    series: text(value.series),
+  }
+}
+
+function positionText(value: Record<string, unknown>): string {
+  if (typeof value.position === 'string' && value.position.trim()) return value.position
+  if (typeof value.position === 'number' && Number.isFinite(value.position)) {
+    const of = typeof value.of === 'number' && Number.isFinite(value.of) ? ` of ${value.of}` : ''
+    const group = text(value.group)
+    return `${ordinal(value.position)}${of}${group ? ` · ${group}` : ''}`
+  }
+  return ''
+}
+
+function ordinal(n: number): string {
+  const v = n % 100
+  const suf = (v >= 11 && v <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th'
+  return `${n}${suf}`
+}
+
+function nrrText(value: unknown): string {
+  if (typeof value === 'string') return value || '–'
+  if (value == null || value === '') return '–'
+  const x = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(x)) return '–'
+  return (x > 0 ? '+' : '') + x.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')
+}
+
+function playoffOf(value: Record<string, unknown>): { text: string | null; muted: boolean } {
+  if (typeof value.playoff === 'string') return { text: value.playoff || null, muted: Boolean(value.playoff_muted) }
+  if (isRecord(value.playoff)) {
+    const label = value.playoff.text
+    return {
+      text: typeof label === 'string' ? (label || null) : null,
+      muted: Boolean(value.playoff.muted),
+    }
+  }
+  return { text: null, muted: Boolean(value.playoff_muted) }
+}
+
+function count(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value)
+  return 0
 }
 
 function emptyOverview(): Overview {
