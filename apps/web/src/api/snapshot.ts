@@ -361,6 +361,7 @@ export function isolateView(dossier: Dossier, view: View): Dossier {
         low: [],
         qualifier_note: dossier.players.qualifier_note,
       },
+      grounds: { favourite: [], jinxed: [] },
     }
     delete next.how_to_beat
     delete next.strength

@@ -65,7 +65,9 @@ test('anonymous drops scouting players and keeps official rankings points', () =
   assert.equal(hasKey(out, 'our_strength'), false);
   assert.equal(hasKey(out, 'our_weakness'), false);
   assert.equal(hasKey(out, 'prepare_next_match'), false);
+  assert.equal(hasKey(out, 'grounds'), false);
   assert.equal(hasKey(out, 'last5_form'), false);
+  assert.equal(Array.isArray(source.grounds), true);
   const stats = out.player_stats as { batting?: unknown; total?: Array<{ name: string; official_points: Record<string, number> }> };
   assert.deepEqual(stats.batting, [{ name: 'Secret Batter', runs: 40 }]);
   assert.deepEqual(stats.total, [{

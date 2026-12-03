@@ -44,9 +44,9 @@ export function tabsForView(view: View): TabItem[] {
       SHARED[0],
       { id: 'stats', label: 'Player Stats' },
       { id: 'results', label: 'Results' },
-      { id: 'grounds', label: 'Grounds' },
       { id: 'players', label: 'Players', locked: true },
       { id: 'beat', label: 'How to Beat Them', locked: true },
+      { id: 'grounds', label: 'Grounds', locked: true },
     ]
   }
   return [

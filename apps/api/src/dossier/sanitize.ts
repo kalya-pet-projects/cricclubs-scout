@@ -1,7 +1,7 @@
 import type { DossierPayload, DossierView } from '../types.ts';
 
 const SHARED_KEYS = ['overview', 'players', 'player_stats', 'results', 'grounds'] as const;
-const ANONYMOUS_KEYS = ['overview', 'player_stats', 'results', 'grounds'] as const;
+const ANONYMOUS_KEYS = ['overview', 'player_stats', 'results'] as const;
 const SELF_KEYS = ['our_strength', 'our_weakness', 'prepare_next_match'] as const;
 const OPPONENT_KEYS = ['how_to_beat_them'] as const;
 const POINT_FIELDS = ['batting', 'bowling', 'fielding', 'total', 'mom'] as const;
@@ -10,7 +10,7 @@ const POINT_FIELDS = ['batting', 'bowling', 'fielding', 'total', 'mom'] as const
  * Copy only the keys allowed for this view.
  * `self` never receives `how_to_beat_them`.
  * `opponent` never receives `our_strength`, `our_weakness`, or `prepare_next_match`.
- * `anonymous` never receives those sections or scouting `players` cards.
+ * `anonymous` never receives those sections, `grounds`, or scouting `players` cards.
  * Official rankings points needed for Player Stats → Total are copied onto
  * `player_stats.total` as `{ name, official_points }` only.
  * Extra keys on the stored snapshot are dropped. The input object is not modified.

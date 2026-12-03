@@ -16,7 +16,7 @@ export const DOSSIER_VARY = 'Authorization';
  * `r6` adds `scanned_at` from `team_scouting_snapshots.generated_at`.
  * Re-imported snapshots in this revision also correct `results[].scorecard_url`.
  * `r7` adds the public `anonymous` view. That body drops scouting-only sections
- * and keeps official rankings points on `player_stats.total`.
+ * and `grounds`, and keeps official rankings points on `player_stats.total`.
  */
 export const DOSSIER_ENVELOPE_REVISION = 'r7';
 

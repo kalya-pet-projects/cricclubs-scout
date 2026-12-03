@@ -13,7 +13,7 @@ export function ReportView({ dossier, tab }: { dossier: Dossier; tab: string }) 
       {tab === 'players' ? (view === 'anonymous' ? <SignInToUnlock title="Players" /> : <Players dossier={dossier} />) : null}
       {tab === 'stats' ? <PlayerStats dossier={dossier} /> : null}
       {tab === 'results' ? <Results dossier={dossier} /> : null}
-      {tab === 'grounds' ? <Grounds dossier={dossier} /> : null}
+      {tab === 'grounds' ? (view === 'anonymous' ? <SignInToUnlock title="Grounds" /> : <Grounds dossier={dossier} />) : null}
       {tab === 'beat' ? (view === 'anonymous' ? <SignInToUnlock title="How to Beat Them" /> : view === 'opponent' ? <HowToBeat dossier={dossier} /> : null) : null}
       {tab === 'strength' && view === 'self' ? <InsightCard icon="💪" title="Our Strength" insight={dossier.strength} empty="No strength is qualified in this window." /> : null}
       {tab === 'weakness' && view === 'self' ? <InsightCard icon="📉" title="Our Weakness" insight={dossier.weakness} empty="No weakness is qualified in this window." /> : null}
@@ -102,7 +102,7 @@ function Overview({ dossier }: { dossier: Dossier }) {
 function SignInToUnlock({ title }: { title: string }) {
   return (
     <Card icon="🔒" title={title}>
-      <p>Sign in to unlock full scouting for this team, including players to watch, weak spots, and how to beat them.</p>
+      <p>Sign in to unlock full scouting for this team, including players to watch, grounds, and how to beat them.</p>
       <p><Link className="btn" to="/signin">Sign in</Link></p>
     </Card>
   )

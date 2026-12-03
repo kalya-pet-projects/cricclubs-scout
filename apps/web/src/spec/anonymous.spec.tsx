@@ -61,6 +61,7 @@ describe('anonymous dossier mapping', () => {
     expect(dossier.strength).toBeUndefined()
     expect(dossier.weakness).toBeUndefined()
     expect(dossier.prepare).toBeUndefined()
+    expect(dossier.grounds).toEqual({ favourite: [], jinxed: [] })
     expect(dossier.stats.batting.rows.find(row => row.name === 'Pradeep Rajagopal')?.cells.runs).toBe('286')
     expect(dossier.stats.total.rows.find(row => row.name === 'Pradeep Rajagopal')?.cells.total).toBe('340')
     expect(dossier.stats.total.rows.find(row => row.name === 'Rajesh Movva')?.cells.total).toBe('202')
@@ -70,14 +71,14 @@ describe('anonymous dossier mapping', () => {
     expect(dossier.periods.some(period => /both/i.test(period.id) || /both/i.test(period.label))).toBe(false)
   })
 
-  it('opens Overview, Player Stats, Results, and Grounds, and locks the scouting tabs', () => {
+  it('opens Overview, Player Stats, and Results, and locks Players, How to Beat Them, and Grounds', () => {
     expect(tabsForView('anonymous').map(tab => `${tab.label}${tab.locked ? '*' : ''}`)).toEqual([
       'Overview',
       'Player Stats',
       'Results',
-      'Grounds',
       'Players*',
       'How to Beat Them*',
+      'Grounds*',
     ])
     expect(tabsForView('opponent').map(tab => tab.label)).toEqual([
       'Overview',
@@ -117,7 +118,7 @@ describe('guest scouting', () => {
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('tab', { name: 'Player Stats' })).not.toHaveClass('locked')
     expect(screen.getByRole('tab', { name: 'Results' })).not.toHaveClass('locked')
-    expect(screen.getByRole('tab', { name: 'Grounds' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Grounds' })).toHaveClass('locked')
     expect(screen.getByRole('tab', { name: 'Players' })).toHaveClass('locked')
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toHaveClass('locked')
     const periods = [...(screen.getByLabelText('Period') as HTMLSelectElement).options].map(option => option.textContent ?? '')
@@ -140,7 +141,8 @@ describe('guest scouting', () => {
     await user.click(screen.getByRole('tab', { name: 'Results' }))
     expect(screen.getByText('Gold Cup')).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'Grounds' }))
-    expect(screen.getByText('Dublin Sports Ground')).toBeInTheDocument()
+    expect(within(document.getElementById('panel') as HTMLElement).getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Favourite grounds' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Players' }))
     const panel = document.getElementById('panel')
@@ -204,8 +206,10 @@ describe('guest scouting', () => {
 
     expect(await screen.findByText(/Opponent ·/)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).not.toHaveClass('locked')
-    expect(screen.getByRole('tab', { name: 'Grounds' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Grounds' })).not.toHaveClass('locked')
     expect(screen.getByRole('heading', { name: 'Strategy notes' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Grounds' }))
+    expect(screen.getByRole('heading', { name: 'Favourite grounds' })).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'How to Beat Them' }))
     expect(screen.getByRole('heading', { name: 'Toss plan' })).toBeInTheDocument()
 
@@ -215,16 +219,21 @@ describe('guest scouting', () => {
     expect(screen.getByRole('tab', { name: 'Our Strength' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Our Weakness' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Prepare Next Match' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Grounds' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'How to Beat Them' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Strategy notes' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Grounds' })).not.toHaveClass('locked')
+    await user.click(screen.getByRole('tab', { name: 'Grounds' }))
+    expect(screen.getByRole('heading', { name: 'Favourite grounds' })).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('League'), extra.id)
     expect(await screen.findByText(/Guest ·/)).toBeInTheDocument()
     expect(screen.getByLabelText('Team')).toHaveValue('Harbor Hawks')
     expect(screen.queryByRole('heading', { name: 'Strategy notes' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Players' })).toHaveClass('locked')
-    expect(screen.getByRole('tab', { name: 'Grounds' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Grounds' })).toHaveClass('locked')
+    await user.click(screen.getByRole('tab', { name: 'Grounds' }))
+    expect(screen.getByText(/Sign in to unlock full scouting/i)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Favourite grounds' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'Player Stats' }))
     await user.click(screen.getByRole('button', { name: 'Total' }))
     expect(screen.getByText('340')).toBeInTheDocument()
@@ -247,6 +256,7 @@ describe('guest api', () => {
     expect(dossier.how_to_beat).toBeUndefined()
     expect(dossier.strength).toBeUndefined()
     expect(dossier.players.batters).toEqual([])
+    expect(dossier.grounds).toEqual({ favourite: [], jinxed: [] })
     expect(dossier.stats.batting.rows.length).toBeGreaterThan(0)
     await expect(api.getMe()).rejects.toThrow(/not signed in/i)
   })

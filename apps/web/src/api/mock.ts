@@ -718,6 +718,7 @@ export function createGuestApi(): Api {
         strength: undefined,
         weakness: undefined,
         prepare: undefined,
+        grounds: { favourite: [], jinxed: [] },
       }
     },
     async adminList() {
