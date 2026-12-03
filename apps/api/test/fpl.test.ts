@@ -527,14 +527,29 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
   const guest = await app.request('/api/fpl/leagues/7/scout');
   assert.equal(guest.status, 200);
   assert.equal(guest.headers.get('cache-control'), 'public, max-age=300');
-  const guestBody = await guest.json() as { league: { my_team_id: null }; rival_comparison: null };
+  assert.match(guest.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const guestBody = await guest.json() as {
+    access_tier: string;
+    league: { my_team_id: null; name: string };
+    standings: unknown[];
+    effective_ownership: unknown[];
+    rival_comparison: null;
+    transfer_and_chip_plan: null;
+  };
+  assert.equal(guestBody.access_tier, 'anonymous');
   assert.equal(guestBody.league.my_team_id, null);
+  assert.equal(guestBody.league.name, 'Office League');
+  assert.ok(guestBody.standings.length > 0);
+  assert.deepEqual(guestBody.effective_ownership, []);
   assert.equal(guestBody.rival_comparison, null);
+  assert.equal(guestBody.transfer_and_chip_plan, null);
 
   const scout = await app.request('/api/fpl/leagues/7/scout', { headers: auth('kunal') });
   assert.equal(scout.status, 200);
   assert.equal(scout.headers.get('cache-control'), 'private, max-age=300');
+  assert.match(scout.headers.get('vary') ?? '', /\bAuthorization\b/);
   const body = await scout.json() as {
+    access_tier: string;
     league: { id: number; name: string; current_gw: number; next_gw: number; manager_count: number; my_team_id: number };
     standings: Array<{ entry_id: number; gap_to_first: number; cushion_over_second: number; is_my_team: boolean; captain_name: string | null; active_chip: string | null; chips_used: string[]; chips_remaining: string[] }>;
     effective_ownership: Array<{ id: number; name: string; ownership_pct: number; effective_ownership_pct: number; owned_by_me: boolean; captained_by_me: boolean; rival_count: number; classification: string; team_short: string; position: string; price: number }>;
@@ -550,6 +565,9 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
     };
     transfer_and_chip_plan: { recommendations: string[] };
   };
+  assert.equal(body.access_tier, 'authenticated');
+  assert.ok(body.effective_ownership.length > 0);
+  assert.ok(body.transfer_and_chip_plan.recommendations.length > 0);
   assert.deepEqual(body.league, {
     id: 7,
     name: 'Office League',
@@ -603,11 +621,40 @@ test('mini-league scout builds ownership, gaps, and the shield versus sword plan
   );
   assert.ok(body.transfer_and_chip_plan.recommendations.some((line) => line.includes('Triple Captain')));
 
-  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  const explicitGuest = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3');
+  assert.equal(explicitGuest.status, 200);
+  assert.match(explicitGuest.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const explicitGuestBody = await explicitGuest.json() as {
+    access_tier: string;
+    league: { my_team_id: number; name: string };
+    standings: Array<{ entry_id: number; is_my_team: boolean }>;
+    effective_ownership: unknown[];
+    rival_comparison: null;
+    transfer_and_chip_plan: null;
+  };
+  assert.equal(explicitGuestBody.access_tier, 'anonymous');
+  assert.equal(explicitGuestBody.league.my_team_id, 1);
+  assert.equal(explicitGuestBody.league.name, 'Office League');
+  assert.equal(explicitGuestBody.standings.find((row) => row.entry_id === 1)?.is_my_team, true);
+  assert.deepEqual(explicitGuestBody.effective_ownership, []);
+  assert.equal(explicitGuestBody.rival_comparison, null);
+  assert.equal(explicitGuestBody.transfer_and_chip_plan, null);
+
+  const explicit = await app.request('/api/fpl/leagues/7/scout?myTeamId=1&rivalTeamId=3', { headers: auth('kunal') });
   assert.equal(explicit.status, 200);
-  const explicitBody = await explicit.json() as { league: { my_team_id: number }; rival_comparison: { rival_team: { entry_id: number } } };
+  assert.match(explicit.headers.get('vary') ?? '', /\bAuthorization\b/);
+  const explicitBody = await explicit.json() as {
+    access_tier: string;
+    league: { my_team_id: number };
+    effective_ownership: unknown[];
+    rival_comparison: { rival_team: { entry_id: number } };
+    transfer_and_chip_plan: { recommendations: string[] };
+  };
+  assert.equal(explicitBody.access_tier, 'authenticated');
   assert.equal(explicitBody.league.my_team_id, 1);
   assert.equal(explicitBody.rival_comparison.rival_team.entry_id, 3);
+  assert.ok(explicitBody.effective_ownership.length > 0);
+  assert.ok(explicitBody.transfer_and_chip_plan.recommendations.length > 0);
 
   const same = await app.request('/api/fpl/leagues/7/scout?myTeamId=2&rivalTeamId=2');
   assert.equal(same.status, 400);

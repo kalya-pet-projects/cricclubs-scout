@@ -99,3 +99,32 @@ export function previewFromPath(pathname: string): LeagueNavItem | null {
   const path = normalizePath(pathname)
   return SPORT_NAV.find(item => item.soon && item.href === path) ?? null
 }
+
+export type SportCategory = 'Sports' | 'Fantasy'
+
+export interface ActiveSport {
+  label: string
+  category: SportCategory | null
+}
+
+const SPORT_LABELS: Record<string, ActiveSport> = {
+  cricket: { label: 'Cricket', category: 'Sports' },
+  baseball: { label: 'Baseball', category: 'Sports' },
+  epl: { label: 'FPL', category: 'Fantasy' },
+  ucl: { label: 'UCL', category: 'Fantasy' },
+  nfl: { label: 'NFL', category: 'Fantasy' },
+}
+
+/** Short header label for the route. Unknown app paths stay on Cricket, the catch-all scout. */
+export function activeSport(pathname: string): ActiveSport {
+  const path = normalizePath(pathname.split('?')[0] ?? pathname)
+  if (path === '/admin') return { label: 'Admin', category: null }
+  if (isFplPath(path)) return SPORT_LABELS.epl
+  const item = SPORT_NAV.find(nav => nav.href === path)
+  return (item && SPORT_LABELS[item.id]) || SPORT_LABELS.cricket
+}
+
+export function sportDocumentTitle(sport: ActiveSport): string {
+  if (!sport.category) return `PlayWithIQ · ${sport.label}`
+  return `PlayWithIQ · ${sport.label} (${sport.category})`
+}

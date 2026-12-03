@@ -112,8 +112,11 @@ export interface RivalComparison {
   fixture_swing: FixtureSwing
 }
 
+export type FplAccessTier = 'authenticated' | 'anonymous'
+
 /** `GET /api/fpl/leagues/:leagueId/scout`. */
 export interface ScoutReport {
+  access_tier?: FplAccessTier
   league: {
     id: number
     name: string
@@ -125,7 +128,7 @@ export interface ScoutReport {
   standings: StandingRow[]
   effective_ownership: ScoutPlayer[]
   rival_comparison: RivalComparison | null
-  transfer_and_chip_plan: { recommendations: string[] }
+  transfer_and_chip_plan: { recommendations: string[] } | null
 }
 
 export interface FplScoutQuery {

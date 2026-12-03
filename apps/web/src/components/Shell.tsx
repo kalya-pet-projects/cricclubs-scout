@@ -2,9 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import type { Me } from '../api/types'
 import { canAccessAdmin } from '../lib/access'
-import { FANTASY_LEAGUES, SPORTS_LEAGUES, navIsActive, type LeagueNavItem } from '../lib/sports'
+import { FANTASY_LEAGUES, SPORTS_LEAGUES, activeSport, navIsActive, sportDocumentTitle, type ActiveSport, type LeagueNavItem } from '../lib/sports'
 import { AppFooter, TrophyMark, Wordmark } from './brand'
-import { Brand } from './ui'
 
 const RAIL_KEY = 'cric-scout-rail'
 const DESKTOP_QUERY = '(min-width: 900px)'
@@ -79,6 +78,17 @@ export function Shell({
     }
   }, [])
 
+  const sport = activeSport(location.pathname)
+  const pageTitle = sportDocumentTitle(sport)
+
+  useEffect(() => {
+    const previous = document.title
+    document.title = pageTitle
+    return () => {
+      document.title = previous
+    }
+  }, [pageTitle])
+
   function dismiss() {
     setMobileOpen(false)
   }
@@ -95,6 +105,7 @@ export function Shell({
     setMobileOpen(current => !current)
   }
 
+  const showBarBrand = !desktop || collapsed
   const admin = canAccessAdmin(me)
   const onAdmin = location.pathname === '/admin'
   const params = new URLSearchParams(location.search)
@@ -200,8 +211,12 @@ export function Shell({
             >
               <span aria-hidden="true">☰</span>
             </button>
-            <Brand compact />
-            {me ? null : <Link to="/signin" className="btn bar-signin">Sign in</Link>}
+            {showBarBrand ? <SportBrand sport={sport} /> : <SportContext sport={sport} />}
+            {me || desktop ? null : (
+              <Link to="/signin" className="bar-signin" aria-label="Sign in">
+                <UserMark />
+              </Link>
+            )}
           </div>
           {picks ? <div className="bar-picks">{picks}</div> : null}
         </div>
@@ -209,6 +224,36 @@ export function Shell({
         <AppFooter />
       </div>
     </div>
+  )
+}
+
+function SportBrand({ sport }: { sport: ActiveSport }) {
+  return (
+    <div className="brand bar-brand">
+      <TrophyMark />
+      <Wordmark />
+      <span className="bar-sep" aria-hidden="true">·</span>
+      <span className="bar-sport">{sport.label}</span>
+      {sport.category ? <span className="bar-sport-cat">({sport.category})</span> : null}
+    </div>
+  )
+}
+
+function SportContext({ sport }: { sport: ActiveSport }) {
+  return (
+    <div className="bar-context">
+      <span className="bar-sport">{sport.label}</span>
+      {sport.category ? <span className="bar-sport-cat">({sport.category})</span> : null}
+    </div>
+  )
+}
+
+function UserMark() {
+  return (
+    <svg className="user-mark" viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="8" r="3.25" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" d="M5.2 19.4c1.5-3.1 3.7-4.6 6.8-4.6s5.3 1.5 6.8 4.6" />
+    </svg>
   )
 }
 

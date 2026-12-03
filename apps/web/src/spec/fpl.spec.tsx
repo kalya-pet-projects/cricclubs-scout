@@ -410,6 +410,66 @@ describe('FPL guest preview', () => {
     expect(screen.getByLabelText('Mini-league')).toHaveValue('590560')
     expect(api.getScout).toHaveBeenCalledWith(590560, { myTeamId: 6981430 })
     expect(api.putProfile).not.toHaveBeenCalled()
+    const bar = document.getElementById('bar') as HTMLElement
+    const icon = within(bar).getByRole('link', { name: 'Sign in' })
+    expect(icon).not.toHaveClass('btn')
+    expect(bar.querySelector('a.btn')).toBeNull()
+  })
+
+  it('loads a sample league and locks ownership, rival, and chip tabs', async () => {
+    const user = userEvent.setup()
+    const api = linkedApi(leagueId => alphaReport(leagueId))
+    api.getProfile = vi.fn()
+    renderAt('/fpl', <FplPage me={null} api={api} />)
+
+    expect(screen.getByRole('button', { name: 'Try a sample league' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Try a sample league' }))
+
+    expect(await screen.findByText('14 / 15')).toBeInTheDocument()
+    expect(api.getScout).toHaveBeenCalledWith(590560, {})
+    expect(api.getProfile).not.toHaveBeenCalled()
+    expect(screen.getByRole('tab', { name: 'Overview' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'EO & Differentials' })).toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Rival Scout' })).toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Transfer & Chip Plan' })).toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'EO & Differentials' }).querySelector('.tab-lock')).toHaveTextContent('🔒')
+    expect(screen.getByRole('table', { name: 'Mini-league standings' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Rival Scout' }))
+    const rival = document.getElementById('fpl-panel-rival') as HTMLElement
+    expect(within(rival).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin')
+    expect(within(rival).getByText(/sign in to unlock effective ownership, rival scouting, and the transfer and chip plan/i)).toBeInTheDocument()
+    expect(screen.queryByText('You trail by 10')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'EO & Differentials' }))
+    expect(screen.queryByRole('heading', { name: 'Effective ownership' })).not.toBeInTheDocument()
+    expect(within(document.getElementById('fpl-panel-ownership') as HTMLElement).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/signin')
+
+    await user.click(screen.getByRole('tab', { name: 'Transfer & Chip Plan' }))
+    expect(screen.queryByRole('heading', { name: 'Transfer & chip plan' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Overview' }))
+    expect(screen.getByRole('table', { name: 'Mini-league standings' })).toBeInTheDocument()
+  })
+
+  it('marks a second wildcard with ×2 on the chips bar and in the standings', async () => {
+    const base = alphaReport()
+    const report = {
+      ...base,
+      standings: base.standings.map(row => (
+        row.is_my_team ? { ...row, chips_remaining: ['wildcard', 'wildcard', 'freehit'] } : row
+      )),
+    }
+    renderAt('/fpl', <FplPage me={demoMe('player')} api={linkedApi(() => report)} />)
+
+    expect(await screen.findByText('Wildcard ×2')).toHaveClass('is-available')
+    expect(screen.getByText('Free Hit')).toHaveClass('is-available')
+    expect(screen.getByText('Bench Boost')).toHaveClass('is-spent')
+    const table = screen.getByRole('table', { name: 'Mini-league standings' })
+    const wildcards = within(table).getAllByTitle('Wildcard')
+    expect(wildcards.length).toBeGreaterThan(0)
+    expect(wildcards.every(pill => pill.textContent === 'WC ×2')).toBe(true)
+    expect(within(table).getByTitle('Free Hit')).toHaveTextContent('FH')
   })
 })
 
@@ -427,10 +487,23 @@ describe('FPL scouting tabs', () => {
     expect(screen.getAllByText('Chips remaining').length).toBeGreaterThan(0)
     expect(screen.getByLabelText('Up 2')).toBeInTheDocument()
     expect(screen.getByLabelText('Down 1')).toBeInTheDocument()
-    expect(screen.getAllByText('Wildcard').length).toBeGreaterThan(0)
-    expect(screen.getByText('Wildcard ×2')).toBeInTheDocument()
-    expect(screen.getAllByText('Triple Captain').length).toBeGreaterThan(0)
+    const kpis = document.querySelector('.kpi-row')
+    expect(kpis?.querySelectorAll('.tile')).toHaveLength(3)
+    expect(kpis?.textContent).not.toMatch(/Chips remaining|Wildcard/)
+    const chips = document.querySelector('.chips-remaining') as HTMLElement
+    expect(chips.querySelectorAll('.chip-slot')).toHaveLength(4)
+    expect(within(chips).getByText('Wildcard')).toHaveClass('is-available')
+    expect(within(chips).getByText('Triple Captain')).toHaveClass('is-available')
+    expect(within(chips).getByText('Free Hit')).toHaveClass('is-spent')
+    expect(within(chips).getByText('Bench Boost')).toHaveClass('is-spent')
+    expect(screen.getByRole('tab', { name: 'EO & Differentials' })).not.toHaveClass('locked')
+    expect(screen.getByRole('tab', { name: 'Rival Scout' }).querySelector('.tab-lock')).toBeNull()
     const table = screen.getByRole('table', { name: 'Mini-league standings' })
+    expect(within(table).getByText('WC')).toHaveAttribute('title', 'Wildcard')
+    expect(within(table).getByText('WC ×2')).toHaveAttribute('title', 'Wildcard')
+    expect(within(table).getByText('TC')).toHaveAttribute('title', 'Triple Captain')
+    expect(within(table).getByText('BB')).toHaveAttribute('title', 'Bench Boost')
+    expect(within(table).queryByText('Wildcard')).not.toBeInTheDocument()
     expect(within(table).getByText('Kunal XI')).toBeInTheDocument()
     expect(within(table).getByText('My Team')).toBeInTheDocument()
 
