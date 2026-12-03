@@ -89,6 +89,34 @@ export function initialLeagueId(profile: FplProfileResponse | null): number | nu
   return defaultLeagueId(profile)
 }
 
+export function formatPoints(value: number | null): string {
+  if (value == null) return '—'
+  return value.toLocaleString('en-US')
+}
+
+/** Compact only the league size. The rank itself stays a full grouped number. */
+export function formatLeagueSize(size: number): string {
+  if (size >= 1_000_000) return `${compactThousands(size / 1_000_000)}M`
+  if (size >= 100_000) {
+    const thousands = size / 1_000
+    if (thousands >= 999.95) return '1M'
+    return `${compactThousands(thousands)}K`
+  }
+  return size.toLocaleString('en-US')
+}
+
+export function formatRank(rank: number | null, leagueSize: number | null): string {
+  if (rank == null) return '—'
+  const base = `#${rank.toLocaleString('en-US')}`
+  if (leagueSize == null || leagueSize <= 0) return base
+  return `${base} (${formatLeagueSize(leagueSize)})`
+}
+
+function compactThousands(value: number): string {
+  const rounded = Math.round(value * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)
+}
+
 export function rankMove(rank: number, last: number | null): RankMove {
   if (last == null || last === rank) return { dir: 'flat', delta: 0 }
   const delta = last - rank
@@ -98,8 +126,8 @@ export function rankMove(rank: number, last: number | null): RankMove {
 
 export function gapSummary(row: StandingRow | undefined): { label: string; value: string } {
   if (!row) return { label: 'Gap to #1', value: '—' }
-  if (row.rank === 1) return { label: 'Cushion over #2', value: String(row.cushion_over_second) }
-  return { label: 'Gap to #1', value: String(row.gap_to_first) }
+  if (row.rank === 1) return { label: 'Cushion over #2', value: formatPoints(row.cushion_over_second) }
+  return { label: 'Gap to #1', value: formatPoints(row.gap_to_first) }
 }
 
 export function pointsGapText(gap: number): string {
@@ -110,7 +138,8 @@ export function pointsGapText(gap: number): string {
 
 export function rivalLabel(row: StandingRow): string {
   const manager = row.manager_name.trim()
-  return manager ? `#${row.rank} ${row.team_name} — ${manager}` : `#${row.rank} ${row.team_name}`
+  const rank = `#${row.rank.toLocaleString('en-US')}`
+  return manager ? `${rank} ${row.team_name} — ${manager}` : `${rank} ${row.team_name}`
 }
 
 /** The scout API already picks #1, or #2 when the manager leads. This matches that rule for the closed selector. */

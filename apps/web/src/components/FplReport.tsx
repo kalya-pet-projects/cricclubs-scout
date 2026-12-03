@@ -8,7 +8,9 @@ import {
   classLabel,
   fdrWidth,
   filterOwnership,
+  formatPoints,
   formatPrice,
+  formatRank,
   formatStat,
   gapSummary,
   pointsGapText,
@@ -18,13 +20,14 @@ import {
 } from '../lib/fpl'
 import { Card } from './ui'
 
-export type FplTab = 'overview' | 'ownership' | 'rival' | 'plan'
+export type FplTab = 'overview' | 'standings' | 'ownership' | 'rival' | 'plan'
 
-const TABS: { id: FplTab; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'ownership', label: 'EO & Differentials' },
-  { id: 'rival', label: 'Rival Scout' },
-  { id: 'plan', label: 'Transfer & Chip Plan' },
+const TABS: { id: FplTab; label: string; gated: boolean }[] = [
+  { id: 'overview', label: 'Overview', gated: false },
+  { id: 'standings', label: 'Standings', gated: false },
+  { id: 'ownership', label: 'EO & Differentials', gated: true },
+  { id: 'rival', label: 'Rival Scout', gated: true },
+  { id: 'plan', label: 'Transfer & Chip Plan', gated: true },
 ]
 
 const FILTERS: { id: EoFilter; label: string }[] = [
@@ -56,7 +59,7 @@ export function FplLeagueHeader({
         <div className="fpl-head">
           <div className="page-tabs" role="tablist" aria-label="Mini-league sections" aria-busy={refreshing} hidden={tab == null}>
             {tab ? TABS.map(item => {
-              const locked = Boolean(guest) && item.id !== 'overview'
+              const locked = Boolean(guest) && item.gated
               const className = [tab === item.id ? 'on' : '', locked ? 'locked' : ''].filter(Boolean).join(' ')
               return (
                 <button
@@ -87,7 +90,7 @@ export function FplLeagueHeader({
   )
 }
 
-const LOCKED_TITLES: Record<Exclude<FplTab, 'overview'>, string> = {
+const LOCKED_TITLES: Record<'ownership' | 'rival' | 'plan', string> = {
   ownership: 'EO & Differentials',
   rival: 'Rival Scout',
   plan: 'Transfer & Chip Plan',
@@ -107,16 +110,17 @@ export function FplReport({
   onScoutRival: (entryId: number) => void
 }) {
   const mine = report.standings.find(row => row.is_my_team)
-  const locked = guest && tab !== 'overview'
+  const locked = guest && tab !== 'overview' && tab !== 'standings'
   const activeChip = mine?.active_chip ?? report.my_team?.active_chip ?? null
   const chips = chipNames(report)
   return (
     <main className="fpl-main" id={`fpl-panel-${tab}`} role="tabpanel" aria-labelledby={`fpl-tab-${tab}`}>
-        {locked ? <SignInToUnlock title={LOCKED_TITLES[tab]} /> : null}
-        {!locked && tab === 'overview' ? <Overview report={report} onScoutRival={onScoutRival} /> : null}
-        {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={activeChip} /> : null}
-        {!locked && tab === 'rival' ? <RivalScout report={report} teamLinked={teamLinked} /> : null}
-        {!locked && tab === 'plan' ? <ChipPlan report={report} chips={chips} /> : null}
+      {locked ? <SignInToUnlock title={LOCKED_TITLES[tab as 'ownership' | 'rival' | 'plan']} /> : null}
+      {!locked && tab === 'overview' ? <Overview report={report} /> : null}
+      {!locked && tab === 'standings' ? <Standings report={report} onScoutRival={onScoutRival} /> : null}
+      {!locked && tab === 'ownership' ? <Ownership report={report} activeChip={activeChip} /> : null}
+      {!locked && tab === 'rival' ? <RivalScout report={report} teamLinked={teamLinked} /> : null}
+      {!locked && tab === 'plan' ? <ChipPlan report={report} chips={chips} /> : null}
     </main>
   )
 }
@@ -141,38 +145,47 @@ function SignInToUnlock({ title }: { title: string }) {
   )
 }
 
-function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival: (entryId: number) => void }) {
+function Overview({ report }: { report: ScoutReport }) {
   const mine = report.standings.find(row => row.is_my_team)
   const outside = !mine && report.my_team != null && report.my_team.in_league === false
   const gap = mine
     ? gapSummary(mine)
     : report.my_team
-      ? { label: 'Gap to #1', value: String(report.my_team.gap_to_first) }
+      ? { label: 'Gap to #1', value: formatPoints(report.my_team.gap_to_first) }
       : gapSummary(undefined)
-  const gw = `${report.league.current_gw ?? '—'} / ${report.league.next_gw ?? '—'}`
+  const gw = report.league.current_gw == null ? '—' : `GW ${report.league.current_gw}`
+  const rank = mine
+    ? formatRank(mine.rank, report.league.league_size)
+    : outside
+      ? '—'
+      : formatRank(report.my_team?.rank ?? null, report.league.league_size)
   return (
-    <>
-      <div className="fpl-kpis">
-        <div className="tiles kpi-row">
-          <article className="tile">
-            <div className="v">{gw}</div>
-            <div className="k">Current / next GW</div>
-          </article>
-          <article className="tile">
-            <div className="v">{mine ? `#${mine.rank}` : '—'}</div>
-            <div className="k">{outside ? 'Not in league' : 'My rank'}</div>
-          </article>
-          <article className="tile">
-            <div className="v">{gap.value}</div>
-            <div className="k">{gap.label}</div>
-          </article>
+    <section className="card fpl-summary" aria-label="Mini-league summary">
+      <div className="fpl-metrics">
+        <div className="fpl-metric">
+          <div className="v">{gw}</div>
+          <div className="k">Current GW</div>
         </div>
-        <article className="tile chips-remaining">
-          <div className="k">Chips remaining</div>
-          <ChipSlots names={chipNames(report)} />
-        </article>
+        <div className="fpl-metric">
+          <div className="v">{rank}</div>
+          <div className="k">{outside ? 'Not in league' : 'My Rank'}</div>
+        </div>
+        <div className="fpl-metric">
+          <div className="v">{gap.value}</div>
+          <div className="k">{gap.label}</div>
+        </div>
       </div>
-      <section className="card">
+      <div className="chips-remaining">
+        <div className="k">Chips Remaining</div>
+        <ChipSlots names={chipNames(report)} />
+      </div>
+    </section>
+  )
+}
+
+function Standings({ report, onScoutRival }: { report: ScoutReport; onScoutRival: (entryId: number) => void }) {
+  return (
+    <section className="card">
         <div className="ch">
           <span className="ic" aria-hidden="true">🏆</span>
           <h2>Mini-league standings</h2>
@@ -207,9 +220,9 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
                     </div>
                     <span className="fpl-manager">{row.manager_name}</span>
                   </td>
-                  <td className="num">{row.gw_points}</td>
-                  <td className="num">{row.total_points}</td>
-                  <td className="num">{row.gap_to_first}</td>
+                  <td className="num">{formatPoints(row.gw_points)}</td>
+                  <td className="num">{formatPoints(row.total_points)}</td>
+                  <td className="num">{formatPoints(row.gap_to_first)}</td>
                   <td>{row.captain_name ?? '—'}</td>
                   <td>{row.active_chip ? chipLabel(row.active_chip) : '—'}</td>
                   <td className="chips-cell"><CompactChipPills names={row.chips_remaining} /></td>
@@ -219,7 +232,6 @@ function Overview({ report, onScoutRival }: { report: ScoutReport; onScoutRival:
           </table>
         </div>
       </section>
-    </>
   )
 }
 
@@ -227,7 +239,7 @@ function RankCell({ row }: { row: StandingRow }) {
   const move = rankMove(row.rank, row.last_rank)
   return (
     <span className="fpl-rank">
-      {row.rank}
+      {row.rank.toLocaleString('en-US')}
       {move.dir === 'up' ? <span className="rank-up" aria-label={`Up ${move.delta}`}>▲{move.delta}</span> : null}
       {move.dir === 'down' ? <span className="rank-down" aria-label={`Down ${move.delta}`}>▼{move.delta}</span> : null}
     </span>
@@ -335,13 +347,13 @@ function RivalScout({ report, teamLinked }: { report: ScoutReport; teamLinked: b
         <div>
           <div className="k">My Team</div>
           <div className="fpl-side">{comparison.my_team.team_name}</div>
-          <div className="hsub">{comparison.my_team.manager_name} · {comparison.my_team.in_league === false ? 'Not in league' : `#${comparison.my_team.rank}`}</div>
+          <div className="hsub">{comparison.my_team.manager_name} · {comparison.my_team.in_league === false ? 'Not in league' : `#${comparison.my_team.rank.toLocaleString('en-US')}`}</div>
         </div>
         <div className="fpl-gap">{pointsGapText(comparison.points_gap)}</div>
         <div>
           <div className="k">Rival</div>
           <div className="fpl-side">{comparison.rival_team.team_name}</div>
-          <div className="hsub">{comparison.rival_team.manager_name} · #{comparison.rival_team.rank}</div>
+          <div className="hsub">{comparison.rival_team.manager_name} · #{comparison.rival_team.rank.toLocaleString('en-US')}</div>
         </div>
       </section>
       <section className="card">

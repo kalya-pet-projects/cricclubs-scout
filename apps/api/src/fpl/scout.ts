@@ -61,6 +61,8 @@ export interface ClassicLeague {
   leagueType: string;
   entryRank: number | null;
   entryLastRank: number | null;
+  rankCount: number | null;
+  startEvent: number | null;
 }
 
 export interface ParsedEntry {
@@ -72,6 +74,7 @@ export interface ParsedEntry {
   eventPoints: number | null;
   currentEvent: number | null;
   classic: ClassicLeague[];
+  h2h: ClassicLeague[];
 }
 
 export interface ParsedStanding {
@@ -104,9 +107,9 @@ export interface StandingRow {
   manager_name: string;
   rank: number;
   last_rank: number | null;
-  gw_points: number;
-  total_points: number;
-  gap_to_first: number;
+  gw_points: number | null;
+  total_points: number | null;
+  gap_to_first: number | null;
   cushion_over_second: number;
   is_my_team: boolean;
   /** False when this row was loaded for a manager who is not in the mini-league. */
@@ -124,9 +127,9 @@ export interface MyTeamSummary {
   manager_name: string;
   in_league: boolean;
   rank: number | null;
-  total_points: number;
-  gw_points: number;
-  gap_to_first: number;
+  total_points: number | null;
+  gw_points: number | null;
+  gap_to_first: number | null;
   captain_name: string | null;
   active_chip: string | null;
   chips_used: string[];
@@ -199,6 +202,7 @@ export interface ScoutReport {
     current_gw: number | null;
     next_gw: number | null;
     manager_count: number;
+    league_size: number | null;
     my_team_id: number | null;
   };
   standings: StandingRow[];
@@ -495,6 +499,8 @@ export function transferAndChipPlan(input: {
     } else {
       lines.push('No rebuild chip is left. Spend free transfers on the highest effective-ownership threats.');
     }
+  } else if (input.rank != null) {
+    lines.push(`You are ranked ${input.rank}. League points are not available for a gap to first.`);
   } else {
     lines.push('Your team is not in this mini-league, so the plan cannot use a rank or a gap.');
   }
@@ -573,24 +579,7 @@ export function parseEntry(body: unknown): ParsedEntry | null {
   const first = text(body.player_first_name);
   const last = text(body.player_last_name);
   const manager = [first, last].filter((part) => part.length > 0).join(' ');
-  const leagues = isRecord(body.leagues) ? body.leagues.classic : undefined;
-  const classic: ClassicLeague[] = [];
-  if (Array.isArray(leagues)) {
-    for (const league of leagues) {
-      if (!isRecord(league)) continue;
-      const leagueId = integer(league.id);
-      const name = text(league.name);
-      const leagueType = text(league.league_type);
-      if (leagueId == null || name.length === 0 || leagueType.length === 0) continue;
-      classic.push({
-        id: leagueId,
-        name,
-        leagueType,
-        entryRank: integer(league.entry_rank),
-        entryLastRank: integer(league.entry_last_rank),
-      });
-    }
-  }
+  const leagues = isRecord(body.leagues) ? body.leagues : null;
   return {
     id,
     teamName: text(body.name) || null,
@@ -599,7 +588,8 @@ export function parseEntry(body: unknown): ParsedEntry | null {
     overallRank: integer(body.summary_overall_rank),
     eventPoints: integer(body.summary_event_points),
     currentEvent: integer(body.current_event),
-    classic,
+    classic: parseLeagueList(leagues?.classic),
+    h2h: parseLeagueList(leagues?.h2h),
   };
 }
 
@@ -744,12 +734,18 @@ export async function fetchScoutReport(
   let standingsRaw: unknown;
   let bootstrapRaw: unknown;
   let fixturesRaw: unknown;
+  let entry: ParsedEntry | null = null;
   try {
-    [standingsRaw, bootstrapRaw, fixturesRaw] = await Promise.all([
+    const loaded = await Promise.all([
       client.get(`/api/leagues-classic/${input.leagueId}/standings/`),
       client.get('/api/bootstrap-static/'),
       client.get('/api/fixtures/'),
+      input.authenticated && input.myTeamId != null ? loadEntry(client, input.myTeamId) : Promise.resolve(null),
     ]);
+    standingsRaw = loaded[0];
+    bootstrapRaw = loaded[1];
+    fixturesRaw = loaded[2];
+    entry = loaded[3];
   } catch (err) {
     if (err instanceof FplHttpError || err instanceof FplUnavailable) return { ok: false, error: fplError(err) };
     throw err;
@@ -781,33 +777,50 @@ export async function fetchScoutReport(
     return { ok: false, error: 'rival_not_found' };
   }
 
-  const inLeague = input.myTeamId != null && unique.some((row) => row.entry_id === input.myTeamId);
+  const inSlice = input.myTeamId != null && unique.some((row) => row.entry_id === input.myTeamId);
+  const membership = entry == null || input.myTeamId == null ? null : findLeagueMembership(entry, input.leagueId);
+  const leagueSize = resolveLeagueSize(membership?.rankCount ?? null, hasNext, unique.length);
+  const memberOutsideSlice = !inSlice && membership?.entryRank != null && membership.entryRank > 0;
+
   const cohort = selectCohort(unique, input.myTeamId);
   const eventId = bootstrap.currentEvent ?? bootstrap.nextEvent;
   const squads = await Promise.all(cohort.map((row) => loadSquad(client, row.entry_id, eventId)));
-  const outside = input.authenticated && input.myTeamId != null && !inLeague
-    ? await loadOutsideTeam(client, input.myTeamId, eventId)
+  const outsideSquad = input.authenticated && input.myTeamId != null && !inSlice && entry
+    ? await loadSquad(client, input.myTeamId, eventId)
     : null;
+  if (memberOutsideSlice && outsideSquad) squads.push(outsideSquad);
   const players = new Map(bootstrap.players.map((player) => [player.id, player]));
   const rows = decorateStandings(unique, input.myTeamId, squads, players, eventId);
+  if (entry && input.myTeamId != null && memberOutsideSlice && membership) {
+    rows.push(standingOutsideSlice({
+      entryId: input.myTeamId,
+      entry,
+      membership,
+      leaderTotal: unique.find((row) => row.rank === 1)?.total_points ?? null,
+      squad: outsideSquad ?? undefined,
+      players,
+      currentEvent: eventId,
+    }));
+    rows.sort((a, b) => a.rank - b.rank || a.entry_id - b.entry_id);
+  }
   const ownership = effectiveOwnership({
     squads,
     players,
     myTeamId: input.myTeamId,
-    outsideSquad: outside?.squad ?? null,
+    outsideSquad: memberOutsideSlice ? null : outsideSquad,
   });
   const myRow = input.myTeamId == null ? undefined : rows.find((row) => row.entry_id === input.myTeamId);
-  const outsideRow = !myRow && outside
-    ? outsideStanding(outside.entry, outside.squad, players, leaderPoints(rows), eventId)
+  const outsideRow = !myRow && entry && outsideSquad
+    ? outsideStanding(entry, outsideSquad, players, leaderPoints(rows), eventId)
     : null;
-  const comparison = myRow
+  const comparison = myRow && myRow.total_points != null
     ? comparisonFor(myRow, chooseRival(rows, myRow.entry_id, input.rivalTeamId), rows, squads, players, bootstrap.events, fixtures)
-    : outsideRow && outside && outside.squad.missing !== true
+    : outsideRow && outsideSquad && outsideSquad.missing !== true
       ? comparisonFor(
           outsideRow,
           rivalOutsideLeague(rows, outsideRow.entry_id, input.rivalTeamId),
           rows,
-          [...squads, outside.squad],
+          [...squads, outsideSquad],
           players,
           bootstrap.events,
           fixtures,
@@ -834,6 +847,7 @@ export async function fetchScoutReport(
         current_gw: bootstrap.currentEvent,
         next_gw: bootstrap.nextEvent,
         manager_count: unique.length,
+        league_size: leagueSize,
         my_team_id: input.myTeamId,
       },
       standings: rows,
@@ -842,6 +856,91 @@ export async function fetchScoutReport(
       rival_comparison: comparison,
       transfer_and_chip_plan: { recommendations },
     },
+  };
+}
+
+function parseLeagueList(value: unknown): ClassicLeague[] {
+  if (!Array.isArray(value)) return [];
+  const leagues: ClassicLeague[] = [];
+  for (const league of value) {
+    if (!isRecord(league)) continue;
+    const leagueId = integer(league.id);
+    const name = text(league.name);
+    const leagueType = text(league.league_type);
+    if (leagueId == null || name.length === 0 || leagueType.length === 0) continue;
+    const rankCount = integer(league.rank_count);
+    leagues.push({
+      id: leagueId,
+      name,
+      leagueType,
+      entryRank: integer(league.entry_rank),
+      entryLastRank: integer(league.entry_last_rank),
+      rankCount: rankCount != null && rankCount > 0 ? rankCount : null,
+      startEvent: integer(league.start_event),
+    });
+  }
+  return leagues;
+}
+
+function findLeagueMembership(entry: ParsedEntry, leagueId: number): ClassicLeague | null {
+  return entry.classic.find((league) => league.id === leagueId)
+    ?? entry.h2h.find((league) => league.id === leagueId)
+    ?? null;
+}
+
+/** Prefer `rank_count` from the manager's entry. A finished standings payload is exact; a page with `has_next` is not. */
+function resolveLeagueSize(rankCount: number | null, hasNext: boolean, standingsCount: number): number | null {
+  if (rankCount != null && rankCount > 0) return rankCount;
+  if (!hasNext) return standingsCount;
+  return null;
+}
+
+async function loadEntry(client: FplClient, entryId: number): Promise<ParsedEntry | null> {
+  try {
+    const body = await client.get(`/api/entry/${entryId}/`);
+    const entry = parseEntry(body);
+    if (!entry || entry.id !== entryId) return null;
+    return entry;
+  } catch (err) {
+    if (err instanceof FplHttpError || err instanceof FplUnavailable) return null;
+    throw err;
+  }
+}
+
+function standingOutsideSlice(input: {
+  entryId: number;
+  entry: ParsedEntry;
+  membership: ClassicLeague;
+  leaderTotal: number | null;
+  squad: Squad | undefined;
+  players: ReadonlyMap<number, PlayerMeta>;
+  currentEvent: number | null;
+}): StandingRow {
+  const rank = input.membership.entryRank;
+  if (rank == null || rank <= 0) {
+    throw new Error('standingOutsideSlice requires a positive entry rank');
+  }
+  const known = input.squad != null && input.squad.missing !== true ? input.squad : null;
+  const chips = known
+    ? chipStatus(known.chips, known.activeChip, input.currentEvent)
+    : { chips_used: [], chips_remaining: [] };
+  const total = input.membership.startEvent === 1 ? input.entry.overallPoints : null;
+  return {
+    entry_id: input.entryId,
+    team_name: input.entry.teamName ?? '',
+    manager_name: input.entry.managerName ?? '',
+    rank,
+    last_rank: input.membership.entryLastRank,
+    gw_points: input.entry.eventPoints,
+    total_points: total,
+    gap_to_first: total == null || input.leaderTotal == null ? null : Math.max(0, input.leaderTotal - total),
+    cushion_over_second: 0,
+    is_my_team: true,
+    in_league: true,
+    captain_name: known ? captainName(known, input.players) : null,
+    active_chip: known ? known.activeChip : null,
+    chips_used: chips.chips_used,
+    chips_remaining: chips.chips_remaining,
   };
 }
 
@@ -937,7 +1036,7 @@ function buildComparison(
   const shared = [...myIds].filter((id) => rivalIds.has(id));
   const mineOnly = [...myIds].filter((id) => !rivalIds.has(id));
   const rivalOnly = [...rivalIds].filter((id) => !myIds.has(id));
-  const pointsGap = myTeam.total_points - rivalTeam.total_points;
+  const pointsGap = (myTeam.total_points ?? 0) - (rivalTeam.total_points ?? 0);
   const myMetas = mineOnly.map((id) => playerMeta(id, players));
   const rivalMetas = rivalOnly.map((id) => playerMeta(id, players));
   const gameweeks = upcomingGameweeks(events);
@@ -955,18 +1054,6 @@ function buildComparison(
     }),
     fixture_swing: fixtureSwing({ mine: myMetas, rival: rivalMetas, gameweeks, fixtures }),
   };
-}
-
-async function loadOutsideTeam(
-  client: FplClient,
-  entryId: number,
-  eventId: number | null,
-): Promise<{ entry: ParsedEntry; squad: Squad } | null> {
-  const result = await readOptional(client, `/api/entry/${entryId}/`);
-  if (result.status !== 'ok') return null;
-  const entry = parseEntry(result.body);
-  if (!entry || entry.id !== entryId) return null;
-  return { entry, squad: await loadSquad(client, entryId, eventId) };
 }
 
 async function loadSquad(client: FplClient, entryId: number, eventId: number | null): Promise<Squad> {
