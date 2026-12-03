@@ -49,7 +49,7 @@ jobs:
 
       - name: Run Supabase importer tests
         if: hashFiles('supabase/import/importer.test.mjs') != ''
-        run: node --test supabase/import/importer.test.mjs
+        run: node --test supabase/import/scorecard-url.test.mjs supabase/import/backfill-ddcl-scorecards.test.mjs supabase/import/importer.test.mjs
 
       - name: Test apps/api
         if: hashFiles('apps/api/package.json') != ''
