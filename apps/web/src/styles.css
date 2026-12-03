@@ -173,3 +173,56 @@ h1{font:42px/.95 var(--disp);letter-spacing:.4px;margin:0 0 8px}
   .row{flex-wrap:wrap}
   .row .btn,.row .ghost{flex:1}
 }
+.app-shell{min-height:100vh}
+.shell-main{min-width:0}
+.menu-btn{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border-radius:12px;border:1px solid var(--line);background:var(--bg2);color:var(--tx);font:700 22px/1 var(--body);cursor:pointer}
+.bar-top{display:flex;align-items:center;gap:10px;min-width:0}
+.bar-top .brand{margin:0;min-width:0;flex:1}
+.bar-top .logo{white-space:nowrap}
+.bar-picks{display:flex;gap:8px;margin-top:10px;min-width:0}
+.pick-field{flex:1 1 0;min-width:0;display:grid;gap:4px}
+.pick-k{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.pick-field select{width:100%;max-width:100%;min-width:0;height:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:var(--tx)}
+.sidebar{position:fixed;z-index:40;top:0;bottom:0;left:0;display:flex;flex-direction:column;width:min(86vw,300px);background:#0a1c14;color:var(--tx);border-right:1px solid var(--line);transform:translateX(-105%);transition:transform .22s ease;padding-top:env(safe-area-inset-top)}
+.sidebar.is-open{transform:none;box-shadow:18px 0 40px #000a}
+.backdrop{position:fixed;inset:0;z-index:35;border:0;padding:0;background:rgba(0,0,0,.55);cursor:pointer}
+.side-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 12px 8px}
+.side-head .logo{font:26px/1 var(--disp);letter-spacing:1px}
+.side-close{width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:var(--tx);font:600 30px/1 var(--body);cursor:pointer}
+.side-scroll{flex:1;overflow:auto;padding:4px 10px 12px}
+.side-label{margin:14px 8px 6px;font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+.nav-link{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:12px;color:var(--tx);text-decoration:none;font-weight:700;margin-bottom:4px}
+.nav-link:hover{background:var(--card)}
+.nav-link.on,.nav-link[aria-current="page"]{background:linear-gradient(180deg,#ffd866,var(--gold));color:#1b1300}
+.nav-link.on:hover,.nav-link[aria-current="page"]:hover{background:linear-gradient(180deg,#ffd866,var(--gold))}
+.nav-mark{display:none;width:28px;height:28px;border-radius:8px;place-items:center;font:16px/1 var(--disp);background:#143024;color:var(--gold);flex:none}
+.side-mark{margin-right:8px}
+.side-foot{border-top:1px solid var(--line);padding:12px;display:grid;gap:8px}
+.side-id{min-width:0;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.side-name{font-weight:800;font-size:14px;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-email{display:block;width:100%;color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-badge{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font:800 10px var(--body);letter-spacing:.06em;text-transform:uppercase}
+.role-badge.admin{background:var(--gold);color:#1b1300}
+.role-badge.player{background:#2fd27a22;color:var(--green)}
+.side-out{width:100%;height:44px}
+.league-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.league-list li{display:grid;gap:2px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg2)}
+.league-list b,.league-list .code,.league-list .seasons{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.league-list b{font-size:15px}
+.league-list .code,.league-list .seasons{color:var(--mut);font-size:12px}
+@media (min-width:900px){
+  .app-shell{display:grid;grid-template-columns:248px minmax(0,1fr);align-items:start}
+  .app-shell.is-collapsed{grid-template-columns:76px minmax(0,1fr)}
+  .sidebar{position:sticky;top:0;height:100vh;width:auto;transform:none;box-shadow:none;z-index:6}
+  .sidebar.is-collapsed .side-word,.sidebar.is-collapsed .nav-text,.sidebar.is-collapsed .side-label,.sidebar.is-collapsed .side-name,.sidebar.is-collapsed .side-email{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .sidebar.is-collapsed .nav-mark{display:grid}
+  .sidebar.is-collapsed .nav-link,.sidebar.is-collapsed .side-out,.sidebar.is-collapsed .side-head,.sidebar.is-collapsed .side-id{justify-content:center;padding-left:0;padding-right:0}
+  .sidebar.is-collapsed .nav-link.on .nav-mark{background:#1b1300;color:var(--gold)}
+  .backdrop{display:none}
+}
+@media (min-width:1100px){
+  #bar.has-picks{display:flex;align-items:flex-end;gap:18px}
+  #bar.has-picks .bar-top{flex:0 0 auto}
+  #bar.has-picks .bar-picks{margin-top:0;flex:1 1 420px;max-width:760px}
+}
