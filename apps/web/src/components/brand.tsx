@@ -37,26 +37,8 @@ export function AppFooter() {
   return (
     <footer className="app-foot">
       <p className="foot-copy">© 2026 PlayWithIQ</p>
-      <div className="foot-lockup">
-        <p className="foot-tag">PLAY • AI SCOUT • GET BETTER • WIN</p>
-        <BoltStepper />
-      </div>
+      <p className="foot-tag">PLAY • AI SCOUT • GET BETTER • WIN</p>
     </footer>
-  )
-}
-
-function BoltStepper() {
-  return (
-    <svg className="bolt-stepper" viewBox="0 0 260 20" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="bolt-step-grad" x1="0" y1="10" x2="260" y2="10" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#2fd27a" />
-          <stop offset="0.55" stopColor="#7ce81a" />
-          <stop offset="1" stopColor="#a8ff3e" />
-        </linearGradient>
-      </defs>
-      <path fill="url(#bolt-step-grad)" d={BOLT} />
-    </svg>
   )
 }
 
@@ -98,4 +80,3 @@ const STAR = 'M32 18.45L33.44 22.62L37.85 22.7L34.33 25.36L35.61 29.58L32 27.05L
 const BASE = 'M31.25 33.9H32.75L33.15 41.15H30.85ZM27.2 41.15H36.8L38.5 44.35H25.5ZM23.9 44.35H40.1V46.2H23.9ZM21.2 46.2H42.8V49.9H21.2Z'
 const HANDLE_L = 'M23.2 17.1C15.8 17.6 13.2 23.5 16.4 29.4C18.4 33 22.8 33.4 25.6 30.6'
 const HANDLE_R = 'M40.8 17.1C48.2 17.6 50.8 23.5 47.6 29.4C45.6 33 41.2 33.4 38.4 30.6'
-const BOLT = 'M0 15.4H70L84 10.2H148L162 5.2H226L240 0.8L259 2.4L242 4.6L228 8.2H164L150 13.2H86L72 18.2H0Z'

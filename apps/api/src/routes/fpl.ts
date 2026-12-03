@@ -91,13 +91,14 @@ export function createFplRoutes(client?: FplClient): Hono<AppEnv> {
       myTeamId = resolved;
     }
 
+    const tier = c.get('claims') ? 'authenticated' : 'anonymous';
     const result = await fetchScoutReport(fpl, {
       leagueId,
       myTeamId,
       rivalTeamId: rivalQuery,
+      authenticated: tier === 'authenticated',
     });
     if (!result.ok) return jsonError(c, scoutStatus(result.error), scoutCode(result.error));
-    const tier = c.get('claims') ? 'authenticated' : 'anonymous';
     c.header('Cache-Control', result.report.league.my_team_id == null ? SCOUT_PUBLIC_CACHE : SCOUT_PRIVATE_CACHE);
     return c.json(scoutPayload(result.report, tier));
   });
