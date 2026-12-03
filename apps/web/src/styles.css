@@ -367,7 +367,7 @@ select.league-single:disabled{opacity:1;color:var(--tx);-webkit-text-fill-color:
 .fpl-dock .dock-in{max-width:1120px;width:100%;min-width:0}
 .fpl-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;max-width:100%;padding:2px 0 8px;box-sizing:border-box}
 .fpl-head [hidden]{display:none !important}
-.fpl-head .tab-dock{flex:1 1 240px}
+.fpl-head .tab-dock{flex:1 1 240px;min-width:0;max-width:100%}
 .fpl-head .page-tabs{flex:none;width:100%;min-width:0;max-width:100%;padding-bottom:0}
 .fpl-head .tab-legend{padding-bottom:0}
 .fpl-head .fpl-actions{margin-left:auto;align-self:center}

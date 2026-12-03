@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, renderSql, run, summarize } from './cli.mjs';
 import { counts, fingerprint, formatStandingsRow, logoUrl, matchStandingsName, normalizeStore, nrrText, ordinal } from './normalize.mjs';
+import { DDCL_CLUB_ID, DDCL_CODE } from './scorecard-url.mjs';
 import { AREA_KEYS, buildSnapshots, snapshotFingerprint } from './snapshots.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -303,7 +304,28 @@ test('snapshots carry standings and playoff finishes', () => {
   }
 });
 
-test('scorecard urls use fullScorecard for numeric ids and /results for hashed ids', () => {
+function expectedScorecardUrl(team, scout, ccMatchId) {
+  const id = String(ccMatchId);
+  const legacy = id.match(/^legacy-(\d+)$/);
+  const fromCc = legacy ? legacy[1] : (/^\d+$/.test(id) ? id : '');
+  const display = scout && /^\d+$/.test(String(scout.display_match_id || '')) ? String(scout.display_match_id) : '';
+  const code = team.league_code;
+  let club = '';
+  if (/^\d+$/.test(String(team.league_club_id || ''))) club = String(team.league_club_id);
+  else if (/^\d+$/.test(String(team.cc_league_id || ''))) club = String(team.cc_league_id);
+  else if (scout && /^\d+$/.test(String(scout.scorecard_club_id || ''))) club = String(scout.scorecard_club_id);
+  else if (code === DDCL_CODE) club = DDCL_CLUB_ID;
+  if (fromCc) {
+    const clubQuery = club ? `&clubId=${encodeURIComponent(club)}` : '';
+    return `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(fromCc)}${clubQuery}`;
+  }
+  if (display && club) {
+    return `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(display)}&clubId=${encodeURIComponent(club)}`;
+  }
+  return `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(id)}`;
+}
+
+test('scorecard urls use fullScorecard for numeric ids and DDCL display match ids', () => {
   const byTeam = new Map(first.model.scouting.teams.map((team) => [team.team_id, team]));
   const full = new Set();
   const hashed = new Set();
@@ -314,43 +336,45 @@ test('scorecard urls use fullScorecard for numeric ids and /results for hashed i
     assert.ok('cc_league_id' in team);
     assert.ok('league_club_id' in team);
     for (const match of snap.payload.results) {
-      const id = String(match.cc_match_id);
-      const legacy = id.match(/^legacy-(\d+)$/);
-      const numeric = legacy ? legacy[1] : (/^\d+$/.test(id) ? id : '');
-      const code = team.league_code;
-      if (numeric) {
-        const club = /^\d+$/.test(String(team.league_club_id || ''))
-          ? String(team.league_club_id)
-          : (/^\d+$/.test(String(team.cc_league_id || '')) ? String(team.cc_league_id) : '');
-        const clubQuery = club ? `&clubId=${encodeURIComponent(club)}` : '';
-        assert.equal(
-          match.scorecard_url,
-          `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(numeric)}${clubQuery}`
-        );
-        full.add(code);
-      } else {
-        assert.equal(
-          match.scorecard_url,
-          `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(id)}`
-        );
-        hashed.add(code);
-      }
+      const scout = team.matches.find((row) => row.match_id === match.match_id);
+      const url = expectedScorecardUrl(team, scout, match.cc_match_id);
+      assert.equal(match.scorecard_url, url, `${team.league_code} ${match.cc_match_id}`);
+      if (url.includes('fullScorecard.do')) full.add(team.league_code);
+      else hashed.add(team.league_code);
+      if (team.league_code !== DDCL_CODE) assert.equal(url.includes(DDCL_CLUB_ID), false, url);
     }
   }
-  assert.deepEqual([...hashed].sort(), ['DublinandDanvilleCricketLeague']);
+  assert.equal(full.has(DDCL_CODE), true);
+  assert.ok([...hashed].every((code) => code === DDCL_CODE));
   for (const code of ['SrcaUsa', 'nacltennisballcricket', 'MountainHouseTracyCricketAssociationMTCA']) {
     assert.equal(full.has(code), true, code);
     assert.equal(hashed.has(code), false, code);
   }
+  const known = first.snapshots
+    .filter((snap) => snap.view === 'self')
+    .flatMap((snap) => snap.payload.results)
+    .find((match) => match.cc_match_id === 'fXYwISd9Yq9bJlwznGVVwA');
+  assert.equal(
+    known && known.scorecard_url,
+    'https://cricclubs.com/DublinandDanvilleCricketLeague/fullScorecard.do?matchId=1453&clubId=1091324'
+  );
   const sample = (code) => first.model.scouting.teams.find((team) => team.league_code === code);
-  assert.equal(sample('DublinandDanvilleCricketLeague').cc_league_id, '6TN65Mv_isi6tnHzWbYQUA');
-  assert.equal(sample('DublinandDanvilleCricketLeague').league_club_id, null);
+  assert.equal(sample(DDCL_CODE).cc_league_id, '6TN65Mv_isi6tnHzWbYQUA');
+  assert.equal(sample(DDCL_CODE).league_club_id, null);
   assert.equal(sample('SrcaUsa').cc_league_id, '3899');
   assert.equal(sample('SrcaUsa').league_club_id, '3899');
   assert.equal(sample('nacltennisballcricket').league_club_id, '27594');
   assert.equal(sample('nacltennisballcricket').cc_league_id, '27594');
   assert.equal(sample('MountainHouseTracyCricketAssociationMTCA').league_club_id, '14653');
   assert.equal(sample('MountainHouseTracyCricketAssociationMTCA').cc_league_id, '14653');
+  const legacySources = first.model.records.matches.filter((match) => match.source_url && match.source_url.includes('viewScorecard.do'));
+  assert.ok(legacySources.length > 0);
+  assert.ok(legacySources.every((match) => !match.source_url.includes(DDCL_CLUB_ID)));
+  const ddclMatch = first.model.records.matches.find((match) => match.cc_match_id === 'fXYwISd9Yq9bJlwznGVVwA');
+  assert.equal(
+    ddclMatch && ddclMatch.source_url,
+    'https://cricclubs.com/DublinandDanvilleCricketLeague/fullScorecard.do?matchId=1453&clubId=1091324'
+  );
 });
 
 test('results carry innings logos, batting order, and scorecard urls', () => {
@@ -360,12 +384,13 @@ test('results carry innings logos, batting order, and scorecard urls', () => {
   let conceded = 0;
   let bowlingInnings = 0;
   let scored = 0;
+  let fullCards = 0;
   for (const match of season.payload.results) {
-    assert.equal(
+    assert.match(
       match.scorecard_url,
-      `https://cricclubs.com/DublinandDanvilleCricketLeague/results/${encodeURIComponent(match.cc_match_id)}`
+      /^https:\/\/cricclubs\.com\/DublinandDanvilleCricketLeague\/(?:fullScorecard\.do\?matchId=\d+&clubId=1091324|results\/[^/]+)$/
     );
-    assert.equal(match.scorecard_url.includes('fullScorecard.do'), false);
+    if (match.scorecard_url.includes('fullScorecard.do?matchId=')) fullCards += 1;
     assert.equal(/^\d+$/.test(String(match.cc_match_id)), false);
     assert.equal(/^legacy-\d+$/.test(String(match.cc_match_id)), false);
     assert.ok(match.batted_first === true || match.batted_first === false || match.batted_first === null);
@@ -393,6 +418,7 @@ test('results carry innings logos, batting order, and scorecard urls', () => {
     }
   }
   assert.ok(scored > 0);
+  assert.ok(fullCards > 0);
   assert.equal(overview.runs_conceded, conceded);
   assert.equal(overview.bowling_innings, bowlingInnings);
   assert.ok(overview.bowling_innings > 0);

@@ -44,3 +44,14 @@ node --test supabase/tests/schema.test.mjs
 ```
 
 The suite checks both migration files. When `psql` and PostgreSQL (`initdb` and `pg_ctl`) are installed, it also applies the migrations to a temporary database and checks the snapshot rules. Without PostgreSQL, the structural checks still run.
+
+## Refresh DDCL scorecard links
+
+`apps/api` returns `team_scouting_snapshots.payload` as stored. A hashed `results/<id>` URL does not contain `displayMatchId`, so the API cannot repair rows already in Supabase. The importer now writes `fullScorecard.do?matchId=<displayMatchId>&clubId=1091324` for DDCL. To update the live cricscout-beta rows without a re-scrape, point `DATABASE_URL` at that database (Dashboard → Project Settings → Database; use a role that can update `matches` and `team_scouting_snapshots`):
+
+```bash
+node supabase/import/backfill-ddcl-scorecards.mjs --dry-run
+DATABASE_URL='postgresql://...' node supabase/import/backfill-ddcl-scorecards.mjs
+```
+
+`--dry-run` prints how many links can be upgraded. `--sql-out backfill.sql` writes the script without applying it. MTCA, NACL, and SRCA links are not rewritten.

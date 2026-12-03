@@ -10,6 +10,7 @@
 // Slow starters are strike rate 45 or under (not scaled).
 
 import { idFor } from './normalize.mjs';
+import { buildScorecardUrl, resolveClubId } from './scorecard-url.mjs';
 
 export const SNAPSHOT_VERSION = 1;
 
@@ -614,18 +615,18 @@ function finiteNumber(value) {
 }
 
 function scorecardUrl(team, match) {
-  const code = team.league_code || '';
-  const rawId = match.cc_match_id == null ? '' : String(match.cc_match_id).trim();
-  if (!code || !rawId) return '';
-  // legacy-3403 and plain 4326 are CricClubs numeric match ids. Hashed ids are not.
-  const legacy = /^legacy-(\d+)$/.exec(rawId);
-  const numeric = legacy ? legacy[1] : (/^\d+$/.test(rawId) ? rawId : '');
-  if (!numeric) {
-    return `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(rawId)}`;
-  }
-  const clubId = numericClubId(team);
-  const club = clubId ? `&clubId=${encodeURIComponent(clubId)}` : '';
-  return `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(numeric)}${club}`;
+  const code = (team && team.league_code) || '';
+  if (!code) return '';
+  return buildScorecardUrl({
+    leagueCode: code,
+    ccMatchId: match && match.cc_match_id,
+    displayMatchId: match && match.display_match_id,
+    clubId: resolveClubId({
+      leagueCode: code,
+      leagueClubId: numericClubId(team),
+      matchClubId: match && match.scorecard_club_id
+    })
+  });
 }
 
 function numericClubId(team) {
