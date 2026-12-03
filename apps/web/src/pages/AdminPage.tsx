@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { api as defaultApi, type Api } from '../api/client'
 import type { AdminLists, Grant, GrantInput, League, Me, Scope, TeamSummary } from '../api/types'
-import { Brand } from '../components/ui'
+import { Shell } from '../components/Shell'
 import { canAccessAdmin } from '../lib/access'
 
 export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?: Api; me: Me; onChanged?: (me: Me) => void; onSignOut?: () => void }) {
@@ -12,7 +13,10 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
   const [grants, setGrants] = useState<Record<string, GrantInput[]>>({})
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const location = useLocation()
+  const [params] = useSearchParams()
   const allowed = canAccessAdmin(me)
+  const showLeagues = params.get('tab') === 'leagues' || location.hash === '#leagues'
 
   useEffect(() => {
     if (!allowed) return
@@ -75,34 +79,25 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
 
   if (!allowed) {
     return (
-      <>
-        <div className="sticky" id="bar">
-          <Brand />
-          <div className="row"><a className="btn" href="/">Scout</a></div>
-        </div>
+      <Shell me={me} onSignOut={onSignOut}>
         <main>
           <section className="card">
             <h1>Admin portal is only available to an approved admin.</h1>
             <p className="hint">Players and pending accounts stay on the scouting page or the approval form.</p>
           </section>
         </main>
-      </>
+      </Shell>
     )
   }
 
   return (
-    <>
-      <div className="sticky" id="bar">
-        <Brand league="Admin" />
-        <div className="row">
-          <a className="btn" href="/">Scout</a>
-          <button type="button" className="ghost" onClick={() => onSignOut?.()}>Sign out</button>
-        </div>
-      </div>
+    <Shell me={me} onSignOut={onSignOut}>
       {error ? <div className="msg" role="alert">{error}</div> : null}
       <main>
         {message ? <p className="ok">{message}</p> : null}
-        {!lists ? <section className="card"><p className="note">Loading the queue…</p></section> : null}
+        {showLeagues ? <LeaguesPanel leagues={leagues} ready={lists !== null} /> : null}
+        {!showLeagues && !lists ? <section className="card"><p className="note">Loading the queue…</p></section> : null}
+        {!showLeagues && lists ? <div id="users">
         {lists ? <section className="card">
           <div className="ch"><span className="ic" aria-hidden="true">📥</span><h2>Pending requests</h2></div>
           {lists.pending.length === 0 ? <p className="note">No pending requests.</p> : null}
@@ -232,9 +227,10 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
             </article>
           ))}
         </section> : null}
+        </div> : null}
       </main>
       <footer>© 2026 Cric Scout</footer>
-    </>
+    </Shell>
   )
 
   function updateGrant(userId: string, index: number, patch: Partial<GrantInput>) {
@@ -243,6 +239,30 @@ export function AdminPage({ api = defaultApi, me, onChanged, onSignOut }: { api?
       [userId]: (current[userId] ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item),
     }))
   }
+}
+
+function LeaguesPanel({ leagues, ready }: { leagues: League[]; ready: boolean }) {
+  return (
+    <section className="card" id="leagues">
+      <div className="ch"><span className="ic" aria-hidden="true">🏆</span><h2>Leagues</h2></div>
+      {!ready ? <p className="note">Loading leagues…</p> : null}
+      {ready && leagues.length === 0 ? <p className="note">No leagues yet.</p> : null}
+      {ready && leagues.length > 0 ? (
+        <ul className="league-list">
+          {leagues.map(league => (
+            <li key={league.id}>
+              <b>{league.name}</b>
+              <span className="code">{league.code}</span>
+              {league.seasons.length ? (
+                <span className="seasons">{league.seasons.map(season => season.label).join(' · ')}</span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {ready ? <p className="note">Adding a league is coming next. This list is read-only for now.</p> : null}
+    </section>
+  )
 }
 
 function emptyGrant(): GrantInput {

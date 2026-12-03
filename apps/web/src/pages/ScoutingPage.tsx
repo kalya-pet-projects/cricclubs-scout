@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { api as defaultApi, type Api } from '../api/client'
-import type { Dossier, Me, TeamSummary } from '../api/types'
+import type { Dossier, League, Me, TeamSummary } from '../api/types'
 import { ReportView } from '../components/ReportView'
-import { Brand, TeamBadge } from '../components/ui'
-import { canAccessAdmin } from '../lib/access'
+import { Shell } from '../components/Shell'
+import { TeamBadge } from '../components/ui'
+import {
+  LEAGUE_KEY,
+  TEAM_KEY,
+  accessibleLeagues,
+  initialTeamForLeague,
+  pickInitialLeague,
+  teamAfterLeagueChange,
+  teamsForLeague,
+} from '../lib/league'
 import { periodOptions, tabsForView } from '../lib/tabs'
-import { initialTeamId } from '../lib/teams'
-
-const TEAM_KEY = 'cric-scout-team'
 
 export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?: Api; me?: Me; onSignOut?: () => void }) {
   const [me, setMe] = useState<Me | null>(meProp ?? null)
+  const [leagues, setLeagues] = useState<League[]>([])
   const [teams, setTeams] = useState<TeamSummary[]>([])
+  const [leagueId, setLeagueId] = useState<string | null>(null)
   const [teamId, setTeamId] = useState<string | null>(null)
   const [periodId, setPeriodId] = useState<string | null>(null)
   const [dossier, setDossier] = useState<Dossier | null>(null)
@@ -19,42 +27,45 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const request = useRef(0)
-  const ready = useRef(false)
-
-  useEffect(() => {
-    const bar = document.getElementById('bar')
-    if (bar) document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`)
-  })
+  const applied = useRef<string | null>(null)
 
   useEffect(() => {
     let cancel = false
-    ready.current = false
+    const token = ++request.current
     setLoading(true)
     setError(null)
     ;(async () => {
       const who = meProp ?? await api.getMe()
-      const leagueIds = who.role === 'admin' && who.status === 'approved'
-        ? (await api.getLeagues()).map(league => league.id)
-        : [...new Set(who.grants.map(item => item.league_id).filter(Boolean))]
-      const groups = await Promise.all(leagueIds.map(id => api.getTeams(id)))
-      const list = dedupe(groups.flat())
-      const initial = initialTeamId(list, sessionStorage.getItem(TEAM_KEY))
-      const next = initial ? await api.getDossier(initial) : null
-      if (cancel) return
-      setMe(who)
-      setTeams(list)
-      setTeamId(initial)
-      setDossier(next)
-      if (next) {
-        const options = periodOptions(next.periods)
-        const period = options.some(item => item.id === next.period.id) ? next.period.id : options[0]?.id ?? null
-        setPeriodId(period)
-        setTab(current => tabsForView(next.view).some(item => item.id === current) ? current : 'overview')
+      let fromApi: League[] = []
+      try {
+        fromApi = await api.getLeagues()
+      } catch {
+        fromApi = []
       }
-      ready.current = true
+      const leagueList = accessibleLeagues(who, fromApi)
+      const groups = await Promise.all(leagueList.map(league => api.getTeams(league.id)))
+      const list = dedupe(groups.flat())
+      const savedLeague = sessionStorage.getItem(LEAGUE_KEY)
+      const savedTeam = sessionStorage.getItem(TEAM_KEY)
+      const nextLeague = pickInitialLeague(leagueList, list, who, savedLeague, savedTeam)
+      const nextTeam = initialTeamForLeague(list, nextLeague, savedTeam)
+      const next = nextTeam ? await api.getDossier(nextTeam) : null
+      if (cancel || token !== request.current) return
+      const period = next ? chosenPeriod(next) : null
+      applied.current = `${nextTeam ?? ''}|${period ?? ''}`
+      setMe(who)
+      setLeagues(leagueList)
+      setTeams(list)
+      setLeagueId(nextLeague)
+      setTeamId(nextTeam)
+      setPeriodId(period)
+      setDossier(next)
+      if (nextLeague) sessionStorage.setItem(LEAGUE_KEY, nextLeague)
+      if (nextTeam) sessionStorage.setItem(TEAM_KEY, nextTeam)
+      if (next) setTab(current => tabsForView(next.view).some(item => item.id === current) ? current : 'overview')
       setLoading(false)
     })().catch(err => {
-      if (cancel) return
+      if (cancel || token !== request.current) return
       setError(err instanceof Error ? err.message : 'Could not load the dossier')
       setLoading(false)
     })
@@ -62,16 +73,24 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
   }, [api, meProp])
 
   useEffect(() => {
-    if (!ready.current || !teamId) return
+    if (!teamId) return
+    const key = `${teamId}|${periodId ?? ''}`
+    if (applied.current === key) return
     const token = ++request.current
     let cancel = false
     api.getDossier(teamId, periodId ?? undefined).then(next => {
       if (cancel || token !== request.current) return
+      const period = chosenPeriod(next)
+      applied.current = `${teamId}|${period ?? ''}`
       setDossier(next)
       setTab(current => tabsForView(next.view).some(item => item.id === current) ? current : 'overview')
+      if (period !== periodId) setPeriodId(period)
       setError(null)
+      setLoading(false)
     }).catch(err => {
-      if (!cancel) setError(err instanceof Error ? err.message : 'Could not load the dossier')
+      if (cancel || token !== request.current) return
+      setError(err instanceof Error ? err.message : 'Could not load the dossier')
+      setLoading(false)
     })
     return () => { cancel = true }
   }, [api, teamId, periodId])
@@ -79,8 +98,11 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
   const options = dossier ? periodOptions(dossier.periods) : []
   const periodValue = options.some(item => item.id === periodId) ? periodId ?? '' : options[0]?.id ?? ''
   const tabs = dossier ? tabsForView(dossier.view) : []
-  const mine = teams.filter(team => team.group === 'mine')
-  const opponents = teams.filter(team => team.group === 'opponent')
+  const visible = teamsForLeague(teams, leagueId)
+  const mine = visible.filter(team => team.group === 'mine')
+  const opponents = visible.filter(team => team.group === 'opponent')
+  const leagueName = leagues.find(league => league.id === leagueId)?.name
+  const teamName = visible.find(team => team.id === teamId)?.name
 
   function chooseTeam(id: string) {
     setTeamId(id)
@@ -88,32 +110,63 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
     setTab('overview')
   }
 
-  return (
+  function chooseLeague(id: string) {
+    if (!id || id === leagueId) return
+    const nextTeam = teamAfterLeagueChange(teams, id)
+    setLeagueId(id)
+    sessionStorage.setItem(LEAGUE_KEY, id)
+    setTab('overview')
+    setDossier(null)
+    setLoading(true)
+    setError(null)
+    setPeriodId(null)
+    setTeamId(nextTeam)
+    if (nextTeam) sessionStorage.setItem(TEAM_KEY, nextTeam)
+    else {
+      sessionStorage.removeItem(TEAM_KEY)
+      setLoading(false)
+    }
+  }
+
+  const picks = leagues.length || visible.length ? (
     <>
-      <div className="sticky" id="bar">
-        <Brand league={dossier?.team.league_name ?? me?.requested_league ?? undefined} />
-        <div className="row">
-          {teams.length ? (
-            <>
-              <label className="sr" htmlFor="team">Team</label>
-              <select id="team" value={teamId ?? ''} onChange={event => chooseTeam(event.target.value)}>
-                {mine.length ? (
-                  <optgroup label="My Team">
-                    {mine.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
-                  </optgroup>
-                ) : null}
-                {opponents.length ? (
-                  <optgroup label="Opponents">
-                    {opponents.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
-                  </optgroup>
-                ) : null}
-              </select>
-            </>
-          ) : null}
-          {canAccessAdmin(me) ? <a className="btn" href="/admin">Admin</a> : null}
-          <button type="button" className="ghost" onClick={() => onSignOut?.()}>Sign out</button>
+      {leagues.length ? (
+        <div className="pick-field">
+          <label className="pick-k" htmlFor="league">League</label>
+          <select
+            id="league"
+            value={leagueId ?? ''}
+            disabled={leagues.length < 2}
+            className={leagues.length < 2 ? 'league-single' : undefined}
+            title={leagueName}
+            onChange={event => chooseLeague(event.target.value)}
+          >
+            {leagues.map(league => <option key={league.id} value={league.id}>{league.name}</option>)}
+          </select>
         </div>
-      </div>
+      ) : null}
+      {visible.length ? (
+        <div className="pick-field">
+          <label className="pick-k" htmlFor="team">Team</label>
+          <select id="team" value={teamId ?? ''} title={teamName} onChange={event => chooseTeam(event.target.value)}>
+            {mine.length ? (
+              <optgroup label="My Team">
+                {mine.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+              </optgroup>
+            ) : null}
+            {opponents.length ? (
+              <optgroup label="Opponents">
+                {opponents.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+              </optgroup>
+            ) : null}
+          </select>
+        </div>
+      ) : null}
+    </>
+  ) : null
+
+  return (
+    <Shell me={me} onSignOut={onSignOut} picks={picks}>
       {error ? <div className="msg" role="alert">{error}</div> : null}
       {loading && !dossier ? (
         <main>
@@ -123,12 +176,12 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           </div>
         </main>
       ) : null}
-      {!loading && !dossier ? (
+      {!loading && !dossier && !error ? (
         <main>
           <section className="welcome">
             <div className="wball" aria-hidden="true" />
             <h1>No team <span>yet.</span></h1>
-            <p>An admin has to tag you to a team before scouting opens.</p>
+            <p>{leagues.length ? 'No teams are available in this league yet.' : 'An admin has to tag you to a team before scouting opens.'}</p>
           </section>
         </main>
       ) : null}
@@ -184,8 +237,14 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
         </>
       ) : null}
       <footer>© 2026 Cric Scout</footer>
-    </>
+    </Shell>
   )
+}
+
+function chosenPeriod(dossier: Dossier): string | null {
+  const options = periodOptions(dossier.periods)
+  if (options.some(item => item.id === dossier.period.id)) return dossier.period.id
+  return options[0]?.id ?? null
 }
 
 function dedupe(teams: TeamSummary[]): TeamSummary[] {

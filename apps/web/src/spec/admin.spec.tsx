@@ -1,9 +1,15 @@
 import { render, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { createApi } from '../api/client'
 import { demoMe } from '../api/mock'
 import { canAccessAdmin } from '../lib/access'
 import { AdminPage } from '../pages/AdminPage'
+
+function renderAdmin(ui: ReactElement) {
+  return render(<MemoryRouter>{ui}</MemoryRouter>)
+}
 
 describe('admin portal gating', () => {
   it('allows only an approved admin', () => {
@@ -15,7 +21,7 @@ describe('admin portal gating', () => {
   })
 
   it('shows the pending queue and approve action for an approved admin', async () => {
-    render(<AdminPage api={createApi({ demo: true, persona: 'admin' })} me={demoMe('admin')} />)
+    renderAdmin(<AdminPage api={createApi({ demo: true, persona: 'admin' })} me={demoMe('admin')} />)
     expect(await screen.findByRole('heading', { name: 'Pending requests' })).toBeInTheDocument()
     expect(screen.getByText('kakashi@example.com')).toBeInTheDocument()
     expect(screen.getByText('Kakashi')).toBeInTheDocument()
@@ -28,7 +34,7 @@ describe('admin portal gating', () => {
   })
 
   it('hides the queue from a tagged player and from a pending admin', () => {
-    const { rerender } = render(
+    const { rerender } = renderAdmin(
       <AdminPage api={createApi({ demo: true, persona: 'player' })} me={demoMe('player')} />,
     )
     expect(screen.getByRole('heading', { name: /approved admin/i })).toBeInTheDocument()
@@ -36,10 +42,12 @@ describe('admin portal gating', () => {
     expect(screen.queryByRole('button', { name: 'Approve & Tag' })).not.toBeInTheDocument()
 
     rerender(
-      <AdminPage
-        api={createApi({ demo: true, persona: 'admin' })}
-        me={{ ...demoMe('admin'), status: 'pending' }}
-      />,
+      <MemoryRouter>
+        <AdminPage
+          api={createApi({ demo: true, persona: 'admin' })}
+          me={{ ...demoMe('admin'), status: 'pending' }}
+        />
+      </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: /approved admin/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Approve & Tag' })).not.toBeInTheDocument()
