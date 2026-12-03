@@ -6,6 +6,11 @@ import { createApi, type Api } from '../api/client'
 import { BEAT_AREAS } from '../lib/tabs'
 import { ScoutingPage } from '../pages/ScoutingPage'
 
+async function chooseTeam(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByLabelText('Team'))
+  await user.click(screen.getByRole('option', { name: accessible => accessible === name }))
+}
+
 function renderScout(api: Api = createApi({ demo: true, persona: 'player' })) {
   return render(
     <MemoryRouter>
@@ -17,8 +22,7 @@ function renderScout(api: Api = createApi({ demo: true, persona: 'player' })) {
 describe('R13 self vs opponent tabs', () => {
   it('preselects the next opponent and hides self-only tabs', async () => {
     renderScout()
-    const team = await screen.findByLabelText('Team')
-    expect((team as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Vodoo Rangers')
+    expect(await screen.findByLabelText('Team')).toHaveValue('Vodoo Rangers')
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Players' })).toBeInTheDocument()
@@ -57,7 +61,7 @@ describe('R13 self vs opponent tabs', () => {
     const user = userEvent.setup()
     renderScout()
     await screen.findByLabelText('Team')
-    await user.selectOptions(screen.getByLabelText('Team'), 'Bay Area Falcons')
+    await chooseTeam(user, 'Bay Area Falcons')
     expect(await screen.findByRole('tab', { name: 'Our Strength' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Our Weakness' })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Prepare Next Match' })).toBeInTheDocument()
@@ -79,7 +83,7 @@ describe('R13 self vs opponent tabs', () => {
     }
     renderScout(wrapped)
     await screen.findByLabelText('Team')
-    await user.selectOptions(screen.getByLabelText('Team'), 'Bay Area Falcons')
+    await chooseTeam(user, 'Bay Area Falcons')
     expect(await screen.findByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Our Strength' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Our Weakness' })).not.toBeInTheDocument()

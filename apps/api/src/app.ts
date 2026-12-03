@@ -231,6 +231,7 @@ export function createApp(deps?: AppDeps): Hono<AppEnv> {
         periods,
         view,
         version: snapshot.version,
+        scanned_at: isoTimestamp(snapshot.generated_at),
       });
     } catch (err) {
       return storeFailure(c, err);
@@ -450,6 +451,12 @@ function storeFailure(c: AppContext, err: unknown): Response {
   if (err instanceof StoreError && err.code === 'league_exists') return jsonError(c, 409, 'league_exists');
   console.error(err);
   return jsonError(c, 500, 'store_error');
+}
+
+function isoTimestamp(value: string | null | undefined): string | null {
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 function jsonError(c: AppContext, status: 400 | 401 | 403 | 404 | 409 | 500, code: string, extra?: Record<string, unknown>): Response {

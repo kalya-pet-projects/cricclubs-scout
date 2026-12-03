@@ -1,3 +1,4 @@
+import { formatScanLine } from '../lib/scan'
 import { isBothPeriod, periodOptions } from '../lib/tabs'
 import { ApiError } from './mock'
 import {
@@ -298,7 +299,7 @@ export function normalizeDossier(raw: unknown, teamId: string): Dossier {
     period,
     periods,
     match_count: matchCount,
-    scan_line: text(body.scan_line),
+    scan_line: formatScanLine(scannedAt(body)),
     overview,
     players: mapPlayers(body.players, body.player_stats),
     stats: mapStats(body.player_stats ?? body.stats, body.players),
@@ -328,6 +329,16 @@ function isPeriod(value: unknown): value is PeriodOption {
 function statusOf(value: unknown): Status {
   if (value === 'approved' || value === 'revoked' || value === 'pending') return value
   return 'pending'
+}
+
+function scannedAt(body: Record<string, unknown>): string | null {
+  for (const key of ['scanned_at', 'generated_at']) {
+    const value = body[key]
+    if (typeof value !== 'string' || value.trim() === '') continue
+    if (Number.isNaN(new Date(value).getTime())) continue
+    return value
+  }
+  return null
 }
 
 function text(value: unknown): string {

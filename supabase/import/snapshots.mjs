@@ -615,9 +615,26 @@ function finiteNumber(value) {
 
 function scorecardUrl(team, match) {
   const code = team.league_code || '';
-  const id = match.cc_match_id == null ? '' : String(match.cc_match_id);
-  if (!code || !id) return '';
-  return `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(id)}`;
+  const rawId = match.cc_match_id == null ? '' : String(match.cc_match_id).trim();
+  if (!code || !rawId) return '';
+  // legacy-3403 and plain 4326 are CricClubs numeric match ids. Hashed ids are not.
+  const legacy = /^legacy-(\d+)$/.exec(rawId);
+  const numeric = legacy ? legacy[1] : (/^\d+$/.test(rawId) ? rawId : '');
+  if (!numeric) {
+    return `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(rawId)}`;
+  }
+  const clubId = numericClubId(team);
+  const club = clubId ? `&clubId=${encodeURIComponent(clubId)}` : '';
+  return `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(numeric)}${club}`;
+}
+
+function numericClubId(team) {
+  for (const value of [team && team.league_club_id, team && team.cc_league_id, team && team.clubId]) {
+    if (value == null) continue;
+    const text = String(value).trim();
+    if (/^\d+$/.test(text)) return text;
+  }
+  return '';
 }
 
 function resultInnings(match, logos) {

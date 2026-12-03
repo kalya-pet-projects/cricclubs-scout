@@ -76,7 +76,7 @@ test('dossier returns team metadata, ordered periods, and keeps R13 plus cache h
   assert.equal(selfRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'self', listed));
   assert.equal(opponentRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'opponent', listed));
   assert.notEqual(selfRes.headers.get('etag'), opponentRes.headers.get('etag'));
-  assert.match(selfRes.headers.get('etag') ?? '', /^"r5:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(selfRes.headers.get('etag') ?? '', /^"r6:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
 
   const self = await body(selfRes);
   const opponent = await body(opponentRes);
@@ -91,6 +91,8 @@ test('dossier returns team metadata, ordered periods, and keeps R13 plus cache h
   assert.deepEqual(self.periods, ['last5', ...SEASONS]);
   assert.deepEqual(opponent.periods, ['last5', ...SEASONS]);
   assert.equal(JSON.stringify(self.periods).toLowerCase().includes('both'), false);
+  assert.equal(self.scanned_at, null);
+  assert.equal(opponent.scanned_at, null);
   assert.equal(self.view, 'self');
   assert.equal(self.our_strength, MARKER.strength);
   assert.equal(hasKey(self, 'how_to_beat_them'), false);
@@ -146,8 +148,8 @@ test('dossier etag changes when periods change and the snapshot version does not
   assert.equal(firstBody.version, 4);
   assert.deepEqual(firstBody.periods, ['last5', 'DDCL Fall 2026']);
   assert.deepEqual((await body(opponent)).periods, ['last5', 'DDCL Fall 2026']);
-  assert.match(firstTag ?? '', /^"r5:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
-  assert.match(opponentTag ?? '', /^"r5:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
+  assert.match(firstTag ?? '', /^"r6:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(opponentTag ?? '', /^"r6:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
   assert.notEqual(firstTag, opponentTag);
   assert.equal(first.headers.get('cache-control'), 'private, max-age=300');
   assert.equal(first.headers.get('vary'), 'Authorization, Origin');
@@ -195,6 +197,27 @@ test('dossier etag changes when periods change and the snapshot version does not
   assert.equal(opponentAgain.status, 304);
   assert.equal(opponentAgain.headers.get('etag'), opponentTag);
   assert.notEqual(opponentTag, nextTag);
+});
+
+test('dossier scanned_at is the snapshot generated_at, or null when it is missing', async () => {
+  const { app, store, token } = createFixture();
+  store.addLeague({ id: 'ddcl', name: 'DDCL' });
+  store.addTeam({ id: 'chhavas', league_id: 'ddcl', name: 'Chhavas', logo: null });
+  token('self', claims({ sub: 'player-1', tagged_team_ids: ['chhavas'] }));
+  store.putSnapshot({ ...row('last5', 'self', 4), generated_at: '2026-11-01T12:00:00-08:00' });
+
+  const stamped = await app.request('/api/teams/chhavas/dossier', { headers: auth('self') });
+  assert.equal(stamped.status, 200);
+  assert.equal((await body(stamped)).scanned_at, '2026-11-01T20:00:00.000Z');
+
+  store.putSnapshot({ ...row('last5', 'self', 4), generated_at: 'not-a-date' });
+  const blank = await app.request('/api/teams/chhavas/dossier', { headers: auth('self') });
+  assert.equal(blank.status, 200);
+  assert.equal((await body(blank)).scanned_at, null);
+
+  store.putSnapshot(row('last5', 'self', 4));
+  const missing = await app.request('/api/teams/chhavas/dossier', { headers: auth('self') });
+  assert.equal((await body(missing)).scanned_at, null);
 });
 
 function row(period: string, view: TeamView, version: number): DossierSnapshot {

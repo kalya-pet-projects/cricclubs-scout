@@ -120,7 +120,7 @@ const results = [
     stage: 'final',
     final_label: 'Gold Cup',
     batted_first: true,
-    scorecard_url: 'https://cricclubs.com/DublinandDanvilleCricketLeague/results/9001',
+    scorecard_url: 'https://cricclubs.com/nacltennisballcricket/fullScorecard.do?matchId=9001&clubId=27594',
     opponent_logo: null,
     innings: [
       { team: 'Chhavas', logo: 'https://media.cricclubs.com/documentsRep/teamLogos/chhavas.png', runs: 164, wickets: 6, overs: '20' },
