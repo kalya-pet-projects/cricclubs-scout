@@ -70,7 +70,7 @@ describe('snapshot dossier contract', () => {
     expect(dossier.stats.bowling.rows.find(row => row.name === 'Rajesh Movva')?.cells.wickets).toBe('11')
     expect(dossier.stats.total.rows.find(row => row.name === 'Pradeep Rajagopal')?.cells.total).toBe('340')
     expect(dossier.results.find(match => match.id === 'final-gold')).toMatchObject({
-      scorecard_url: 'https://cricclubs.com/DublinandDanvilleCricketLeague/results/9001',
+      scorecard_url: 'https://cricclubs.com/nacltennisballcricket/fullScorecard.do?matchId=9001&clubId=27594',
       batted_first: true,
       opponent_logo: null,
       innings: [
@@ -199,7 +199,7 @@ describe('snapshot dossier contract', () => {
     expect(screen.getByText('Gold Cup')).toBeInTheDocument()
     expect(screen.getByText('Silver Cup')).toBeInTheDocument()
     const scorecard = screen.getByRole('link', { name: 'Scorecard' })
-    expect(scorecard).toHaveAttribute('href', 'https://cricclubs.com/DublinandDanvilleCricketLeague/results/9001')
+    expect(scorecard).toHaveAttribute('href', 'https://cricclubs.com/nacltennisballcricket/fullScorecard.do?matchId=9001&clubId=27594')
     expect(scorecard).toHaveAttribute('target', '_blank')
     const board = scorecard.closest('.res')
     expect(board?.querySelector('.res-side.is-win .res-name')?.textContent).toBe('Chhavas')
@@ -277,7 +277,7 @@ describe('overview and results mapping', () => {
       opponent_logo: '  ',
       forfeit: false,
       batted_first: false,
-      scorecard_url: 'https://cricclubs.com/DublinandDanvilleCricketLeague/results/abc',
+      scorecard_url: 'https://cricclubs.com/SrcaUsa/fullScorecard.do?matchId=4263&clubId=3899',
       innings: [
         { team: 'Monks', logo: null, runs: 90, wkts: 8, overs: 18 },
         { team: 'Chhavas', logo: ' https://media.cricclubs.com/logo.png ', runs: 91, wickets: 6, overs: '16.2' },
@@ -285,7 +285,7 @@ describe('overview and results mapping', () => {
     }])
     expect(row.opponent_logo).toBeNull()
     expect(row.batted_first).toBe(false)
-    expect(row.scorecard_url).toBe('https://cricclubs.com/DublinandDanvilleCricketLeague/results/abc')
+    expect(row.scorecard_url).toBe('https://cricclubs.com/SrcaUsa/fullScorecard.do?matchId=4263&clubId=3899')
     expect(row.innings).toEqual([
       { team: 'Monks', logo: null, runs: 90, wickets: 8, overs: '18' },
       { team: 'Chhavas', logo: 'https://media.cricclubs.com/logo.png', runs: 91, wickets: 6, overs: '16.2' },

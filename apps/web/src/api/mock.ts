@@ -1,3 +1,4 @@
+import { formatScanLine } from '../lib/scan'
 import { isBothPeriod, periodOptions } from '../lib/tabs'
 import type {
   AdminLists,
@@ -465,7 +466,7 @@ function buildDossier(teamId: string, view: View, period: PeriodOption): Dossier
     period,
     periods: PERIODS,
     match_count: last5 ? 5 : record[0] + record[1],
-    scan_line: 'Last scanned: Sun, Nov 1, 11:13 AM PT · Next scan after: Sat, Nov 7, 8:00 AM PT',
+    scan_line: formatScanLine('2026-11-01T19:13:00.000Z', new Date('2026-11-04T18:00:00.000Z')),
     overview: overviewFor(team.name, last5, record),
     players: playersFor(kind),
     stats: {

@@ -303,6 +303,56 @@ test('snapshots carry standings and playoff finishes', () => {
   }
 });
 
+test('scorecard urls use fullScorecard for numeric ids and /results for hashed ids', () => {
+  const byTeam = new Map(first.model.scouting.teams.map((team) => [team.team_id, team]));
+  const full = new Set();
+  const hashed = new Set();
+  for (const snap of first.snapshots) {
+    if (snap.view !== 'self' || !snap.payload.results.length) continue;
+    const team = byTeam.get(snap.team_id);
+    assert.ok(team, snap.team_id);
+    assert.ok('cc_league_id' in team);
+    assert.ok('league_club_id' in team);
+    for (const match of snap.payload.results) {
+      const id = String(match.cc_match_id);
+      const legacy = id.match(/^legacy-(\d+)$/);
+      const numeric = legacy ? legacy[1] : (/^\d+$/.test(id) ? id : '');
+      const code = team.league_code;
+      if (numeric) {
+        const club = /^\d+$/.test(String(team.league_club_id || ''))
+          ? String(team.league_club_id)
+          : (/^\d+$/.test(String(team.cc_league_id || '')) ? String(team.cc_league_id) : '');
+        const clubQuery = club ? `&clubId=${encodeURIComponent(club)}` : '';
+        assert.equal(
+          match.scorecard_url,
+          `https://cricclubs.com/${encodeURIComponent(code)}/fullScorecard.do?matchId=${encodeURIComponent(numeric)}${clubQuery}`
+        );
+        full.add(code);
+      } else {
+        assert.equal(
+          match.scorecard_url,
+          `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(id)}`
+        );
+        hashed.add(code);
+      }
+    }
+  }
+  assert.deepEqual([...hashed].sort(), ['DublinandDanvilleCricketLeague']);
+  for (const code of ['SrcaUsa', 'nacltennisballcricket', 'MountainHouseTracyCricketAssociationMTCA']) {
+    assert.equal(full.has(code), true, code);
+    assert.equal(hashed.has(code), false, code);
+  }
+  const sample = (code) => first.model.scouting.teams.find((team) => team.league_code === code);
+  assert.equal(sample('DublinandDanvilleCricketLeague').cc_league_id, '6TN65Mv_isi6tnHzWbYQUA');
+  assert.equal(sample('DublinandDanvilleCricketLeague').league_club_id, null);
+  assert.equal(sample('SrcaUsa').cc_league_id, '3899');
+  assert.equal(sample('SrcaUsa').league_club_id, '3899');
+  assert.equal(sample('nacltennisballcricket').league_club_id, '27594');
+  assert.equal(sample('nacltennisballcricket').cc_league_id, '27594');
+  assert.equal(sample('MountainHouseTracyCricketAssociationMTCA').league_club_id, '14653');
+  assert.equal(sample('MountainHouseTracyCricketAssociationMTCA').cc_league_id, '14653');
+});
+
 test('results carry innings logos, batting order, and scorecard urls', () => {
   const chhavasLogo = 'https://media.cricclubs.com/documentsRep/teamLogos/b58e53fa-5031-4279-870b-af5a75971dcb.png';
   const season = snap('Chhavas', 'DDCL Fall 2026');
@@ -315,6 +365,9 @@ test('results carry innings logos, batting order, and scorecard urls', () => {
       match.scorecard_url,
       `https://cricclubs.com/DublinandDanvilleCricketLeague/results/${encodeURIComponent(match.cc_match_id)}`
     );
+    assert.equal(match.scorecard_url.includes('fullScorecard.do'), false);
+    assert.equal(/^\d+$/.test(String(match.cc_match_id)), false);
+    assert.equal(/^legacy-\d+$/.test(String(match.cc_match_id)), false);
     assert.ok(match.batted_first === true || match.batted_first === false || match.batted_first === null);
     assert.ok(match.opponent_logo === null || /^https:\/\/(media|static)\.cricclubs\.com\//.test(match.opponent_logo));
     if (match.forfeit) {

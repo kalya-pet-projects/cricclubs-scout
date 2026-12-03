@@ -3,6 +3,7 @@ import { api as defaultApi, type Api } from '../api/client'
 import type { Dossier, League, Me, TeamSummary } from '../api/types'
 import { ReportView } from '../components/ReportView'
 import { Shell } from '../components/Shell'
+import { TeamPicker } from '../components/TeamPicker'
 import { TeamBadge } from '../components/ui'
 import {
   LEAGUE_KEY,
@@ -99,10 +100,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
   const periodValue = options.some(item => item.id === periodId) ? periodId ?? '' : options[0]?.id ?? ''
   const tabs = dossier ? tabsForView(dossier.view) : []
   const visible = teamsForLeague(teams, leagueId)
-  const mine = visible.filter(team => team.group === 'mine')
-  const opponents = visible.filter(team => team.group === 'opponent')
   const leagueName = leagues.find(league => league.id === leagueId)?.name
-  const teamName = visible.find(team => team.id === teamId)?.name
 
   function chooseTeam(id: string) {
     setTeamId(id)
@@ -145,23 +143,7 @@ export function ScoutingPage({ api = defaultApi, me: meProp, onSignOut }: { api?
           </select>
         </div>
       ) : null}
-      {visible.length ? (
-        <div className="pick-field">
-          <label className="pick-k" htmlFor="team">Team</label>
-          <select id="team" value={teamId ?? ''} title={teamName} onChange={event => chooseTeam(event.target.value)}>
-            {mine.length ? (
-              <optgroup label="My Team">
-                {mine.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
-              </optgroup>
-            ) : null}
-            {opponents.length ? (
-              <optgroup label="Opponents">
-                {opponents.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
-              </optgroup>
-            ) : null}
-          </select>
-        </div>
-      ) : null}
+      {visible.length ? <TeamPicker teams={visible} value={teamId} onChange={chooseTeam} /> : null}
     </>
   ) : null
 

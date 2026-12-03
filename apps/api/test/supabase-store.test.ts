@@ -660,6 +660,8 @@ test('getSnapshot reads the latest team_scouting_snapshots row for self and oppo
   const self = await store.getSnapshot('team-1', 'last5', 'self');
   const opponent = await store.getSnapshot('team-1', 'last5', 'opponent');
   assert.equal(self?.version, 9);
+  assert.equal(self?.generated_at, '2026-12-02T00:00:00.000Z');
+  assert.equal(opponent?.generated_at, '2026-12-02T00:00:00.000Z');
   assert.equal(self?.team_id, 'team-1');
   assert.equal(self?.period, 'last5');
   assert.equal(self?.payload.our_strength, 'SELF');
@@ -775,6 +777,50 @@ test('createLeague maps a unique violation to league_exists', async () => {
   assert.equal(state.db.leagues?.length ?? 0, 0);
   assert.equal(state.calls.some((call) => call.method === 'insert'), true);
   assertSchema(state.calls);
+});
+
+test('getSnapshot returns generated_at as ISO and drops an unusable timestamp', async () => {
+  const state = harness({
+    team_scouting_snapshots: [
+      {
+        id: 'snap-offset',
+        team_id: 'team-1',
+        period: 'last5',
+        view: 'self',
+        version: 1,
+        payload: { overview: { matches: 1 } },
+        r2_key: null,
+        source_run_id: null,
+        generated_at: '2026-11-01T12:00:00-08:00',
+      },
+      {
+        id: 'snap-bad',
+        team_id: 'team-1',
+        period: 'current',
+        view: 'self',
+        version: 1,
+        payload: { overview: { matches: 1 } },
+        r2_key: null,
+        source_run_id: null,
+        generated_at: 'not-a-date',
+      },
+      {
+        id: 'snap-blank',
+        team_id: 'team-1',
+        period: 'blank',
+        view: 'opponent',
+        version: 1,
+        payload: { overview: { matches: 1 } },
+        r2_key: null,
+        source_run_id: null,
+        generated_at: '   ',
+      },
+    ],
+  });
+  const store = storeFor(state);
+  assert.equal((await store.getSnapshot('team-1', 'last5', 'self'))?.generated_at, '2026-11-01T20:00:00.000Z');
+  assert.equal((await store.getSnapshot('team-1', 'current', 'self'))?.generated_at, null);
+  assert.equal((await store.getSnapshot('team-1', 'blank', 'opponent'))?.generated_at, null);
 });
 
 function snap(teamId: string, period: string, view: 'self' | 'opponent', version: number): Row {

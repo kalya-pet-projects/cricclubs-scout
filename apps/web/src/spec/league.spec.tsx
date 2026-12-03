@@ -145,6 +145,14 @@ function optionLabels(select: HTMLElement): string[] {
   return [...(select as HTMLSelectElement).options].map(option => option.textContent ?? '')
 }
 
+async function listedTeams(user: ReturnType<typeof userEvent.setup>): Promise<string[]> {
+  await user.click(screen.getByRole('combobox', { name: 'Team' }))
+  const list = screen.getByRole('listbox', { name: 'Teams' })
+  const names = [...list.querySelectorAll('[role="option"]')].map(option => option.getAttribute('aria-label') ?? '')
+  await user.keyboard('{Escape}')
+  return names
+}
+
 function renderScout(api: Api, me: Me) {
   return render(
     <MemoryRouter>
@@ -159,13 +167,14 @@ function dockNamed(name: string) {
 
 describe('league and team selectors', () => {
   it('shows one read-only league and keeps opponent scouting on the tagged league', async () => {
+    const user = userEvent.setup()
     renderScout(createApi({ demo: true, persona: 'player' }), demoMe('player'))
     const league = await screen.findByLabelText('League')
     expect(league).toBeDisabled()
     expect((league as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('DDCL')
     const team = screen.getByLabelText('Team')
-    expect((team as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Vodoo Rangers')
-    expect(optionLabels(team)).toEqual(expect.arrayContaining(['Bay Area Falcons', 'Vodoo Rangers']))
+    expect(team).toHaveValue('Vodoo Rangers')
+    expect(await listedTeams(user)).toEqual(expect.arrayContaining(['Bay Area Falcons', 'Vodoo Rangers']))
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: 'Our Strength' })).not.toBeInTheDocument()
     expect(optionLabels(screen.getByLabelText('Period')).some(label => /both/i.test(label))).toBe(false)
@@ -179,13 +188,18 @@ describe('league and team selectors', () => {
 
     const league = await screen.findByLabelText('League')
     expect((league as HTMLSelectElement).value).toBe(ALPHA)
-    expect(optionLabels(screen.getByLabelText('Team'))).toEqual(['Bay Area Falcons', 'Vodoo Rangers'])
+    expect(await listedTeams(user)).toEqual(['Bay Area Falcons', 'Vodoo Rangers'])
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
 
     await user.selectOptions(league, BETA)
-    const team = screen.getByLabelText('Team')
-    expect(optionLabels(team)).toEqual(['Harbor Hawks', 'Stray Side', 'Bay Breakers'])
-    expect((team as HTMLSelectElement).value).toBe('harbor')
+    expect(screen.getByLabelText('Team')).toHaveValue('Harbor Hawks')
+    expect(await listedTeams(user)).toEqual(['Harbor Hawks', 'Stray Side', 'Bay Breakers'])
+    await user.click(screen.getByLabelText('Team'))
+    await user.type(screen.getByLabelText('Team'), 'bay')
+    const list = screen.getByRole('listbox', { name: 'Teams' })
+    expect([...list.querySelectorAll('[role="option"]')].map(option => option.getAttribute('aria-label'))).toEqual(['Bay Breakers'])
+    await user.keyboard('{Escape}')
+    expect(screen.getByLabelText('Team')).toHaveValue('Harbor Hawks')
     expect(sessionStorage.getItem('cric-scout-league')).toBe(BETA)
     expect(sessionStorage.getItem('cric-scout-team')).toBe('harbor')
     expect(await screen.findByRole('tab', { name: 'Our Strength' })).toBeInTheDocument()
@@ -214,8 +228,8 @@ describe('league and team selectors', () => {
 
     const league = await screen.findByLabelText('League')
     expect((league as HTMLSelectElement).value).toBe(BETA)
-    expect((screen.getByLabelText('Team') as HTMLSelectElement).value).toBe('breakers')
-    expect(optionLabels(screen.getByLabelText('Team'))).toEqual(['Harbor Hawks', 'Stray Side', 'Bay Breakers'])
+    expect(screen.getByLabelText('Team')).toHaveValue('Bay Breakers')
+    expect(await listedTeams(user)).toEqual(['Harbor Hawks', 'Stray Side', 'Bay Breakers'])
 
     await user.selectOptions(league, ALPHA)
     await user.selectOptions(screen.getByLabelText('League'), BETA)
@@ -225,7 +239,7 @@ describe('league and team selectors', () => {
     expect(await screen.findByText((_, element) => element?.className === 'dock-name' && element.textContent === 'Harbor Hawks')).toBeInTheDocument()
     await act(async () => { pending[0]?.finish() })
     expect(screen.getByText((_, element) => element?.className === 'dock-name').textContent).toBe('Harbor Hawks')
-    expect((screen.getByLabelText('Team') as HTMLSelectElement).value).toBe('harbor')
+    expect(screen.getByLabelText('Team')).toHaveValue('Harbor Hawks')
   })
 
   it('falls back to grant leagues when the catalog request fails', async () => {
@@ -245,11 +259,12 @@ describe('league and team selectors', () => {
         return dossierFor(item, period)
       },
     }
+    const user = userEvent.setup()
     renderScout(api, me)
     const league = await screen.findByLabelText('League')
     expect((league as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Alpha League')
     expect(seen).toEqual([ALPHA])
-    expect(optionLabels(screen.getByLabelText('Team'))).toEqual(['Bay Area Falcons', 'Vodoo Rangers'])
+    expect(await listedTeams(user)).toEqual(['Bay Area Falcons', 'Vodoo Rangers'])
     expect(screen.getByRole('tab', { name: 'How to Beat Them' })).toBeInTheDocument()
   })
 

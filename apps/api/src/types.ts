@@ -75,6 +75,11 @@ export interface DossierSnapshot {
   view?: TeamView;
   version: number;
   payload: DossierPayload;
+  /**
+   * `team_scouting_snapshots.generated_at` as an ISO timestamp.
+   * Null when the row has no usable time. Omitted by in-memory fixtures.
+   */
+  generated_at?: string | null;
 }
 
 export interface UserRecord {

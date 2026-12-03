@@ -326,7 +326,15 @@ function asSnapshot(row: Record<string, unknown>): DossierSnapshot {
     ...(view ? { view } : {}),
     version,
     payload: asPayload(row.payload),
+    generated_at: asTimestamp(row.generated_at),
   };
+}
+
+function asTimestamp(value: unknown): string | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 function asPayload(value: unknown): DossierPayload {

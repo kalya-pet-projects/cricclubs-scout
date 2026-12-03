@@ -1421,10 +1421,15 @@ function pushLeague(model, league) {
   model.scouting.scales[league.id] = scale;
   const checkedAt = league.raw.checkedAt || '1970-01-01T00:00:00.000Z';
   for (const bucket of [...league.perspectives.values()].sort((a, b) => a.team.id.localeCompare(b.team.id))) {
+    const clubId = league.raw.clubId != null && String(league.raw.clubId).trim() !== ''
+      ? String(league.raw.clubId).trim()
+      : null;
     model.scouting.teams.push({
       team_id: bucket.team.id,
       league_id: league.id,
       league_code: league.raw.code,
+      cc_league_id: ccLeagueId,
+      league_club_id: clubId,
       name: bucket.team.name,
       checked_at: checkedAt,
       scale,

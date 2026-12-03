@@ -11,8 +11,10 @@ export const DOSSIER_VARY = 'Authorization';
  * `r4` adds `overview.standings` (position, points, NRR, playoff finish).
  * `r5` adds last-results scoreboards (innings logos, scorecard URL, who batted
  * first) and overview runs conceded plus won-toss and lost-toss match-ups.
+ * `r6` adds `scanned_at` from `team_scouting_snapshots.generated_at`.
+ * Re-imported snapshots in this revision also correct `results[].scorecard_url`.
  */
-export const DOSSIER_ENVELOPE_REVISION = 'r5';
+export const DOSSIER_ENVELOPE_REVISION = 'r6';
 
 /** FNV-1a 128-bit parameters (RFC 9923). The digest is hex, so the ETag stays comma-free. */
 const FNV_OFFSET_128 = 0x6c62272e07bb014262b821756295c58dn;
