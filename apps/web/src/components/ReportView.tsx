@@ -238,6 +238,7 @@ function SortableTable({ table }: { table: StatTable }) {
 }
 
 function Results({ dossier }: { dossier: Dossier }) {
+  const us = dossier.team.name
   return (
     <Card icon="📋" title="Last results" tag={dossier.period.label}>
       {dossier.results.length ? dossier.results.map(match => {
@@ -253,11 +254,15 @@ function Results({ dossier }: { dossier: Dossier }) {
                   ? 'Tie'
                   : 'No result'
         const tip = `${word} · ${match.date} vs ${match.opponent}`
+        const winner = match.outcome === 'W' ? us : match.outcome === 'L' ? match.opponent : ''
         return (
           <div className="res" key={match.id}>
             <div className="res-h">
               <ResultBadge outcome={match.outcome} forfeit={match.forfeit} tip={tip} />
-              <div className="res-opp"><b>vs {match.opponent}</b></div>
+              <div className="res-opp">
+                <b>vs {match.opponent}</b>
+                <TeamBadge name={match.opponent} logo={match.opponent_logo} compact />
+              </div>
               <div className="res-when">{[match.date, match.ground].filter(Boolean).join(' · ')}</div>
               {match.final_badge ? <CupBadge label={match.final_badge} /> : null}
             </div>
@@ -265,14 +270,17 @@ function Results({ dossier }: { dossier: Dossier }) {
               <div className="res-board"><div className="res-empty">{match.forfeit ? 'Forfeit – no play' : 'No scorecard'}</div></div>
             ) : (
               <div className="res-board">
-                {match.innings.map(innings => (
-                  <div className="res-side" key={innings.team}>
-                    <TeamBadge name={innings.team} compact />
-                    <span className="res-name">{innings.team}</span>
-                    <span className="res-score">{innings.runs}/{innings.wickets}</span>
-                    <span className="res-ov">{innings.overs} ov</span>
-                  </div>
-                ))}
+                {match.innings.map((innings, index) => {
+                  const mark = !winner ? '' : innings.team === winner ? 'is-win' : 'is-lose'
+                  return (
+                    <div className={mark ? `res-side ${mark}` : 'res-side'} key={`${innings.team}-${index}`}>
+                      <TeamBadge name={innings.team} logo={innings.logo} compact />
+                      <span className="res-name">{innings.team}</span>
+                      <span className="res-score">{innings.runs}/{innings.wickets}</span>
+                      <span className="res-ov">{innings.overs ? `${innings.overs} ov` : ''}</span>
+                    </div>
+                  )
+                })}
               </div>
             )}
             <div className="res-f">

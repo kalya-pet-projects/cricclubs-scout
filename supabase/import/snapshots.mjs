@@ -597,13 +597,48 @@ function formMark(recent, baseline) {
   return { batting: bat, bowling: bowl, versus: 'season' };
 }
 
-function resultRow(match) {
+function logoByTeam(model) {
+  const logos = new Map();
+  for (const row of model.records.teams) logos.set(row.id, row.logo_url || null);
+  return logos;
+}
+
+function logoFor(logos, teamId) {
+  if (!teamId || !logos || !logos.has(teamId)) return null;
+  return logos.get(teamId) || null;
+}
+
+function finiteNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function scorecardUrl(team, match) {
+  const code = team.league_code || '';
+  const id = match.cc_match_id == null ? '' : String(match.cc_match_id);
+  if (!code || !id) return '';
+  return `https://cricclubs.com/${encodeURIComponent(code)}/results/${encodeURIComponent(id)}`;
+}
+
+function resultInnings(match, logos) {
+  if (match.forfeit || !Array.isArray(match.innings) || match.innings.length === 0) return [];
+  return match.innings.map((inn) => ({
+    team: inn.team || '',
+    logo: logoFor(logos, inn.team_id),
+    runs: finiteNumber(inn.runs),
+    wickets: finiteNumber(inn.wkts != null ? inn.wkts : inn.wickets),
+    overs: inn.overs == null || inn.overs === '' ? '' : String(inn.overs)
+  }));
+}
+
+function resultRow(match, team, logos) {
   return {
     match_id: match.match_id,
     cc_match_id: match.cc_match_id,
     date: match.date,
     opponent: match.opponent,
     opponent_id: match.opponent_id,
+    opponent_logo: logoFor(logos, match.opponent_id),
     ground: match.ground,
     result: match.result,
     outcome: match.outcome,
@@ -611,8 +646,29 @@ function resultRow(match) {
     forfeit: match.forfeit,
     mark: markOf(match),
     stage: match.stage,
-    final_label: match.final_label
+    final_label: match.final_label,
+    batted_first: match.battedFirst === true ? true : match.battedFirst === false ? false : null,
+    scorecard_url: scorecardUrl(team, match),
+    innings: resultInnings(match, logos)
   };
+}
+
+function runsConceded(team, matches) {
+  let runs = 0;
+  let innings = 0;
+  for (const match of matches) {
+    if (match.forfeit) continue;
+    for (const inn of match.innings || []) {
+      const ours = inn.team_id ? inn.team_id === team.team_id : inn.team === team.name;
+      if (ours) continue;
+      if (inn.runs == null || inn.runs === '') continue;
+      const value = Number(inn.runs);
+      if (!Number.isFinite(value)) continue;
+      runs += value;
+      innings += 1;
+    }
+  }
+  return { runs, innings };
 }
 
 function standingsForPeriod(team, period) {
@@ -623,7 +679,7 @@ function standingsForPeriod(team, period) {
   return row ? { ...row } : null;
 }
 
-function overview(matches, standings) {
+function overview(team, matches, standings) {
   const record = wl(matches);
   const forfeits = matches.filter((match) => match.forfeit).length;
   const ties = matches.filter((match) => match.result_type === 'tie').length;
@@ -637,6 +693,7 @@ function overview(matches, standings) {
     if (match.wickets != null) wickets += match.wickets;
     if (match.extrasBowled) extras += (match.extrasBowled.wd || 0) + (match.extrasBowled.nb || 0);
   }
+  const conceded = runsConceded(team, matches);
   const tossWon = live.filter((match) => match.tossWonByUs === true);
   const tossLost = live.filter((match) => match.tossWonByUs === false);
   return {
@@ -649,6 +706,8 @@ function overview(matches, standings) {
     win_rate: matches.length ? round4(record.w / matches.length) : null,
     batting_first: tally(live, (match) => match.battedFirst === true),
     chasing: tally(live, (match) => match.battedFirst === false),
+    won_toss: tally(live, (match) => match.tossWonByUs === true),
+    lost_toss: tally(live, (match) => match.tossWonByUs === false),
     toss: {
       won: tossWon.length,
       lost: tossLost.length,
@@ -658,6 +717,9 @@ function overview(matches, standings) {
     runs_scored: runs,
     wickets_lost: wickets,
     extras_conceded: extras,
+    runs_conceded: conceded.runs,
+    bowling_innings: conceded.innings,
+    avg_runs_conceded: conceded.innings ? round4(conceded.runs / conceded.innings) : null,
     form: matches.map(markOf),
     standings: standings || null
   };
@@ -697,7 +759,7 @@ function seasonForPeriod(team, period) {
   return team.seasons.find((season) => season.name === period) || null;
 }
 
-function buildShared(team, period, matches, model, rankings) {
+function buildShared(team, period, matches, model, rankings, logos) {
   const kind = period === 'last5' ? 'last5' : 'season';
   const mins = kind === 'last5'
     ? { batting_innings: 2, batting_balls: 15, bowling_overs: 2, slow_starter_sr: 45, window: 'last5' }
@@ -763,10 +825,10 @@ function buildShared(team, period, matches, model, rankings) {
       .map((row) => ({ player_id: row.player_id, name: row.name, ...row.fielding }))
   };
   return {
-    overview: overview(matches, standingsForPeriod(team, period)),
+    overview: overview(team, matches, standingsForPeriod(team, period)),
     players,
     player_stats: stats,
-    results: matches.map(resultRow),
+    results: matches.map((match) => resultRow(match, team, logos)),
     grounds: grounds(matches)
   };
 }
@@ -870,6 +932,7 @@ function prepare(team, period, matches, own, opponentTeam, opponentClass) {
 
 export function buildSnapshots(model) {
   const rankings = pointsIndex(model);
+  const logos = logoByTeam(model);
   const byId = new Map(model.scouting.teams.map((team) => [team.team_id, team]));
   const cache = new Map();
   const classified = (team, period, matches) => {
@@ -882,7 +945,7 @@ export function buildSnapshots(model) {
   for (const team of teams) {
     for (const period of periodsFor(team)) {
       const matches = selectMatches(team, period);
-      const shared = buildShared(team, period, matches, model, rankings);
+      const shared = buildShared(team, period, matches, model, rankings, logos);
       const own = classified(team, period, matches);
       own.weak = weakness(own.facts, shared.players);
       const header = {

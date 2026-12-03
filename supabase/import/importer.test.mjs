@@ -303,6 +303,77 @@ test('snapshots carry standings and playoff finishes', () => {
   }
 });
 
+test('results carry innings logos, batting order, and scorecard urls', () => {
+  const chhavasLogo = 'https://media.cricclubs.com/documentsRep/teamLogos/b58e53fa-5031-4279-870b-af5a75971dcb.png';
+  const season = snap('Chhavas', 'DDCL Fall 2026');
+  const overview = season.payload.overview;
+  let conceded = 0;
+  let bowlingInnings = 0;
+  let scored = 0;
+  for (const match of season.payload.results) {
+    assert.equal(
+      match.scorecard_url,
+      `https://cricclubs.com/DublinandDanvilleCricketLeague/results/${encodeURIComponent(match.cc_match_id)}`
+    );
+    assert.ok(match.batted_first === true || match.batted_first === false || match.batted_first === null);
+    assert.ok(match.opponent_logo === null || /^https:\/\/(media|static)\.cricclubs\.com\//.test(match.opponent_logo));
+    if (match.forfeit) {
+      assert.deepEqual(match.innings, []);
+      continue;
+    }
+    if (!match.innings.length) continue;
+    scored += 1;
+    if (match.innings.length >= 2 && match.batted_first === true) assert.equal(match.innings[0].team, 'Chhavas');
+    if (match.innings.length >= 2 && match.batted_first === false) assert.notEqual(match.innings[0].team, 'Chhavas');
+    for (const inn of match.innings) {
+      assert.equal(typeof inn.team, 'string');
+      assert.ok(inn.team.length > 0);
+      assert.equal(typeof inn.runs, 'number');
+      assert.equal(typeof inn.wickets, 'number');
+      assert.equal(typeof inn.overs, 'string');
+      assert.ok(inn.logo === null || /^https:\/\/(media|static)\.cricclubs\.com\//.test(inn.logo));
+      if (inn.team === 'Chhavas') assert.equal(inn.logo, chhavasLogo);
+      else {
+        conceded += inn.runs;
+        bowlingInnings += 1;
+      }
+    }
+  }
+  assert.ok(scored > 0);
+  assert.equal(overview.runs_conceded, conceded);
+  assert.equal(overview.bowling_innings, bowlingInnings);
+  assert.ok(overview.bowling_innings > 0);
+  assert.ok(overview.runs_conceded > overview.extras_conceded);
+  assert.notEqual(overview.runs_conceded, overview.extras_conceded);
+  assert.equal(
+    overview.avg_runs_conceded,
+    Math.round((overview.runs_conceded / overview.bowling_innings) * 10000) / 10000
+  );
+  for (const key of ['batting_first', 'chasing', 'won_toss', 'lost_toss']) {
+    const row = overview[key];
+    assert.equal(typeof row.played, 'number', key);
+    assert.equal(typeof row.won, 'number', key);
+    assert.ok(row.won <= row.played, key);
+    assert.ok(row.rate === null || (typeof row.rate === 'number' && row.rate >= 0 && row.rate <= 1), key);
+  }
+  const decisive = season.payload.results.filter((match) => match.result_type === 'win' || match.result_type === 'tie').length;
+  assert.ok(overview.won_toss.played + overview.lost_toss.played <= decisive);
+  assert.equal(typeof overview.extras_conceded, 'number');
+  assert.equal(typeof overview.runs_scored, 'number');
+  assert.equal(typeof overview.wickets_lost, 'number');
+
+  const forfeits = first.snapshots.flatMap((row) => row.payload.results).filter((match) => match.forfeit);
+  assert.ok(forfeits.length >= 1);
+  assert.ok(forfeits.every((match) => Array.isArray(match.innings) && match.innings.length === 0));
+
+  const innings = first.snapshots
+    .filter((row) => row.view === 'self')
+    .flatMap((row) => row.payload.results)
+    .flatMap((match) => match.innings);
+  assert.ok(innings.some((inn) => inn.logo === chhavasLogo && inn.team === 'Chhavas'));
+  assert.ok(innings.some((inn) => inn.logo === null && inn.team));
+});
+
 test('Rule R13 keeps self and opponent payloads apart', () => {
   const { snapshots } = first;
   assert.ok(snapshots.length > 0);

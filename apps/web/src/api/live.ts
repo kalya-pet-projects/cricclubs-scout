@@ -279,7 +279,7 @@ export function normalizeDossier(raw: unknown, teamId: string): Dossier {
   const period = { id: isBothPeriod({ id: periodId, label: periodId }) ? 'last5' : periodId, label: periodLabel(periodId) }
   const periods = periodChoices(body.periods, period)
   const teamName = text(team.name) || text(body.team_name) || 'Team'
-  const overview = mapOverview(body.overview)
+  const overview = mapOverview(body.overview, body.players)
   const matchCount = isRecord(body.overview) && typeof body.overview.matches === 'number'
     ? body.overview.matches
     : typeof body.match_count === 'number'

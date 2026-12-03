@@ -76,7 +76,7 @@ test('dossier returns team metadata, ordered periods, and keeps R13 plus cache h
   assert.equal(selfRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'self', listed));
   assert.equal(opponentRes.headers.get('etag'), dossierEtag(4, 'chhavas', 'last5', 'opponent', listed));
   assert.notEqual(selfRes.headers.get('etag'), opponentRes.headers.get('etag'));
-  assert.match(selfRes.headers.get('etag') ?? '', /^"r4:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(selfRes.headers.get('etag') ?? '', /^"r5:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
 
   const self = await body(selfRes);
   const opponent = await body(opponentRes);
@@ -146,8 +146,8 @@ test('dossier etag changes when periods change and the snapshot version does not
   assert.equal(firstBody.version, 4);
   assert.deepEqual(firstBody.periods, ['last5', 'DDCL Fall 2026']);
   assert.deepEqual((await body(opponent)).periods, ['last5', 'DDCL Fall 2026']);
-  assert.match(firstTag ?? '', /^"r4:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
-  assert.match(opponentTag ?? '', /^"r4:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
+  assert.match(firstTag ?? '', /^"r5:v4:chhavas:last5:self:[0-9a-f]{32}"$/);
+  assert.match(opponentTag ?? '', /^"r5:v4:chhavas:last5:opponent:[0-9a-f]{32}"$/);
   assert.notEqual(firstTag, opponentTag);
   assert.equal(first.headers.get('cache-control'), 'private, max-age=300');
   assert.equal(first.headers.get('vary'), 'Authorization, Origin');

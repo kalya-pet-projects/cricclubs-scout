@@ -63,40 +63,29 @@ function seasonRecency(name: string): number | null {
   return year * 10 + season
 }
 
-export function mapOverview(value: unknown): Overview {
+export function mapOverview(value: unknown, players?: unknown): Overview {
   if (isUiOverview(value)) return value
   if (!isSnapshotOverview(value)) return emptyOverview()
   const matches = int(value.matches)
   const wins = int(value.wins)
   const losses = int(value.losses)
-  const ties = int(value.ties)
-  const noResults = int(value.no_results)
-  const forfeits = int(value.forfeits)
   const runs = int(value.runs_scored)
-  const wickets = int(value.wickets_lost)
-  const extras = int(value.extras_conceded)
   const batting = tally(value.batting_first)
   const chasing = tally(value.chasing)
+  const wonToss = tally(value.won_toss)
+  const lostToss = tally(value.lost_toss)
   const toss = isRecord(value.toss) ? value.toss : {}
   const tossWon = int(toss.won)
   const tossLost = int(toss.lost)
   const tossPlayed = tossWon + tossLost
   const innings = batting.played + chasing.played
-  const notes = [
-    matches ? `${matches} matches in this window.` : '',
-    ties ? `${ties} tied.` : '',
-    noResults ? `${noResults} no-results.` : '',
-    forfeits ? `${forfeits} forfeits.` : '',
-    `${runs} runs scored.`,
-    `${wickets} wickets lost.`,
-    `${extras} extras conceded.`,
-  ].filter(Boolean)
+  const notes = strategyNotes(value, batting, chasing, toss, wonToss, lostToss, players)
   return {
     record_w: wins,
     record_l: losses,
     win_rate: matches ? pct(num(value.win_rate) ?? wins / matches) : '–',
     avg_score: innings ? oneDecimal(runs / innings) : matches && runs ? oneDecimal(runs / matches) : '–',
-    avg_conceded: innings ? oneDecimal(extras / innings) : extras ? String(extras) : '0',
+    avg_conceded: avgConceded(value),
     bat_first: batting.played ? pct(batting.rate ?? batting.won / batting.played) : '–',
     bat_first_detail: `${batting.won}/${batting.played}`,
     chase: chasing.played ? pct(chasing.rate ?? chasing.won / chasing.played) : '–',
@@ -106,11 +95,13 @@ export function mapOverview(value: unknown): Overview {
     toss_bat: int(toss.chose_bat),
     toss_bowl: int(toss.chose_bowl),
     form: formOf(value.form),
-    summary: notes.join(' '),
+    summary: formSummary(wins, losses, players),
     standings: mapStandings(value.standings),
     matchups: [
       { label: 'Batting first', won: batting.won, played: batting.played },
       { label: 'Chasing', won: chasing.won, played: chasing.played },
+      { label: 'Won toss', won: wonToss.won, played: wonToss.played },
+      { label: 'Lost toss', won: lostToss.won, played: lostToss.played },
     ],
     notes,
   }
@@ -288,8 +279,9 @@ export function mapResults(value: unknown): ResultRow[] {
       forfeit,
       result: text(row.result) || mark,
       scorecard_url: text(row.scorecard_url),
-      innings: Array.isArray(row.innings) ? row.innings as ResultRow['innings'] : [],
-      batted_first: typeof row.batted_first === 'boolean' ? row.batted_first : null,
+      opponent_logo: logoOf(row.opponent_logo),
+      innings: mapInnings(row.innings),
+      batted_first: typeof row.batted_first === 'boolean' ? row.batted_first : typeof row.battedFirst === 'boolean' ? row.battedFirst : null,
       final_badge: badge,
     }
   })
@@ -597,6 +589,112 @@ function groundCard(row: Record<string, unknown>): GroundCard | null {
 function rateNumber(card: GroundCard): number {
   const parsed = Number(card.rate.replace('%', ''))
   return Number.isFinite(parsed) ? parsed / 100 : 0
+}
+
+function avgConceded(value: Record<string, unknown>): string {
+  const bowling = num(value.bowling_innings)
+  const runs = num(value.runs_conceded)
+  if (bowling === 0) return '–'
+  if (bowling != null && bowling > 0 && runs != null) return oneDecimal(runs / bowling)
+  const precomputed = num(value.avg_runs_conceded)
+  if (precomputed != null) return oneDecimal(precomputed)
+  return '–'
+}
+
+function formSummary(wins: number, losses: number, players: unknown): string {
+  const lead = leadersFrom(players)
+  let text = `${wins}–${losses} record.`
+  if (lead.run && lead.wicket) text += ` ${lead.run.name} leads the runs (${lead.run.runs}), ${lead.wicket.name} the wickets (${lead.wicket.wickets}).`
+  else if (lead.run) text += ` ${lead.run.name} leads the runs (${lead.run.runs}).`
+  else if (lead.wicket) text += ` ${lead.wicket.name} leads the wickets (${lead.wicket.wickets}).`
+  return text
+}
+
+function strategyNotes(
+  value: Record<string, unknown>,
+  batting: { played: number; won: number; rate: number | null },
+  chasing: { played: number; won: number; rate: number | null },
+  toss: Record<string, unknown>,
+  wonToss: { played: number; won: number; rate: number | null },
+  lostToss: { played: number; won: number; rate: number | null },
+  players: unknown,
+): string[] {
+  const notes: string[] = []
+  if (batting.played && chasing.played) {
+    const setRate = batting.won / batting.played
+    const chaseRate = chasing.won / chasing.played
+    const edge = setRate > chaseRate
+      ? 'stronger setting a total'
+      : setRate < chaseRate
+        ? 'stronger chasing; consider batting first'
+        : 'no clear edge'
+    notes.push(`Win rate batting first ${sitePct(batting.won, batting.played)} vs chasing ${sitePct(chasing.won, chasing.played)} — ${edge}.`)
+  }
+  const choseBat = int(toss.chose_bat)
+  const choseBowl = int(toss.chose_bowl)
+  const decided = choseBat + choseBowl
+  if (decided > 0) {
+    const preferBowl = choseBowl >= choseBat
+    notes.push(`Toss winners choose to ${preferBowl ? 'bowl' : 'bat'} (${Math.max(choseBowl, choseBat)}/${decided}).`)
+  }
+  if ((isRecord(value.won_toss) || isRecord(value.lost_toss)) && (wonToss.played || lostToss.played)) {
+    notes.push(`After winning the toss the record is ${wonToss.won}/${wonToss.played}; after losing it, ${lostToss.won}/${lostToss.played}.`)
+  }
+  const bowling = num(value.bowling_innings)
+  if (bowling != null && bowling > 0) {
+    const extras = int(value.extras_conceded)
+    notes.push(`Extras conceded: ${extras} across ${bowling} bowling innings (${oneDecimal(extras / bowling)} a match).`)
+  }
+  const share = batShareNote(players)
+  if (share) notes.push(share)
+  return notes
+}
+
+function leadersFrom(players: unknown): {
+  run: { name: string; runs: number } | null
+  wicket: { name: string; wickets: number } | null
+  batters: Array<{ name: string; runs: number }>
+} {
+  const rows = Array.isArray(players) ? players.filter(isRecord) : []
+  const batters = rows
+    .map((row) => ({ name: aName(row), runs: int(isRecord(row.batting) ? row.batting.runs : row.runs) }))
+    .filter((row) => row.name && row.name !== 'Player' && row.runs > 0)
+    .sort((a, b) => b.runs - a.runs || a.name.localeCompare(b.name))
+  const bowlers = rows
+    .map((row) => ({ name: aName(row), wickets: int(isRecord(row.bowling) ? row.bowling.wickets : row.wickets) }))
+    .filter((row) => row.name && row.name !== 'Player' && row.wickets > 0)
+    .sort((a, b) => b.wickets - a.wickets || a.name.localeCompare(b.name))
+  return { run: batters[0] ?? null, wicket: bowlers[0] ?? null, batters }
+}
+
+function batShareNote(players: unknown): string | null {
+  const batters = leadersFrom(players).batters
+  const total = batters.reduce((sum, row) => sum + row.runs, 0)
+  if (!total || batters.length < 2) return null
+  const share = Math.round(100 * (batters[0].runs + batters[1].runs) / total)
+  return `${batters[0].name} and ${batters[1].name} make ${share}% of bat runs — get them early.`
+}
+
+function sitePct(won: number, played: number): string {
+  if (!played) return '–'
+  return `${Math.round((100 * won) / played)}%`
+}
+
+function mapInnings(value: unknown): ResultRow['innings'] {
+  if (!Array.isArray(value)) return []
+  return value.filter(isRecord).map((inn) => ({
+    team: text(inn.team),
+    logo: logoOf(inn.logo),
+    runs: int(inn.runs),
+    wickets: int(inn.wickets != null ? inn.wickets : inn.wkts),
+    overs: inn.overs == null || inn.overs === '' ? '' : String(inn.overs),
+  }))
+}
+
+function logoOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed || null
 }
 
 function tally(value: unknown): { played: number; won: number; rate: number | null } {
